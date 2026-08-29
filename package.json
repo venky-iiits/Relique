@@ -1,0 +1,15 @@
+{
+  "name": "relique",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Relique - Online Auction House for Art & Antiques",
+  "scripts": {
+    "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "install:all": "npm install && npm install --prefix server && npm install --prefix client",
+    "seed": "npm run seed --prefix server",
+    "test": "npm run test --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

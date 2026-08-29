@@ -1,0 +1,118 @@
+# Relique — Development Progress
+
+**Overall MVP Progress:** 28 / 28 features (100%)
+
+**Last Updated:** 2026-08-29
+
+---
+
+## Phase Status
+
+| Phase | Name | Status | % |
+|-------|------|--------|---|
+| 1 | Foundation | Complete | 100 |
+| 2 | Authentication & Roles | Complete | 100 |
+| 3 | Marketplace & Listings | Complete | 100 |
+| 4 | Auction Engine | Complete | 100 |
+| 5 | Real-Time Bidding | Complete | 100 |
+| 6 | Valuation & Provenance | Complete | 100 |
+| 7 | Orders & Payments | Complete | 100 |
+| 8 | Notifications | Complete | 100 |
+| 9 | Admin & Audit | Complete | 100 |
+| 10 | Testing | Complete | 100 |
+| 11 | Deployment | Complete | 100 |
+| 12 | Advanced Stubs | Complete | 100 |
+
+---
+
+## MVP Feature Checklist
+
+- [x] 1. Authentication and JWT
+- [x] 2. Role-based authorization
+- [x] 3. Buyer / Seller / Expert / Admin roles
+- [x] 4. User profiles
+- [x] 5. Artwork and antique listings
+- [x] 6. Multiple image/document uploads
+- [x] 7. Search and filtering
+- [x] 8. Seller item submission
+- [x] 9. Admin listing approval
+- [x] 10. Expert valuation
+- [x] 11. Provenance timeline
+- [x] 12. Timed auctions
+- [x] 13. Starting price
+- [x] 14. Reserve price
+- [x] 15. Minimum bid increment
+- [x] 16. Secure server-side bid validation
+- [x] 17. Bid history
+- [x] 18. Real-time bidding using Socket.IO
+- [x] 19. Auction countdown
+- [x] 20. Auction closing
+- [x] 21. Winner selection
+- [x] 22. Watchlist
+- [x] 23. Outbid and auction notifications
+- [x] 24. Orders and invoices
+- [x] 25. Stripe payment integration
+- [x] 26. Shipping/order tracking
+- [x] 27. Admin dashboard
+- [x] 28. Audit logs
+
+---
+
+## ADVANCED Features (Designed, Not Implemented)
+
+- [ ] Automatic/proxy bidding — schema stub in `Bid.proxyMaxAmount`
+- [ ] Anti-sniping auction extensions — schema stub in `Auction.advancedFeatures`
+- [ ] Live auction rooms — schema stub `liveRoomEnabled`
+- [ ] Auctioneer controls
+- [ ] Artist profiles — `ArtistProfile` model stub
+- [ ] Price-history analytics
+- [ ] Personalized recommendations
+- [ ] Collection management
+- [ ] Reviews and ratings — `Review` model stub
+- [ ] Saved searches
+- [ ] Email/SMS notifications
+- [ ] Fraud/anomaly detection
+- [ ] AI-assisted valuation
+- [ ] Similar artwork recommendations
+
+---
+
+## FUTURE Features (Not Started)
+
+- [ ] Blockchain-backed provenance
+- [ ] Mobile application
+- [ ] Video/audio auction streaming
+- [ ] Sophisticated ML valuation
+- [ ] Computer-vision authenticity
+- [ ] Multi-language
+- [ ] Multi-currency
+- [ ] Virtual exhibitions
+
+---
+
+## Session Log
+
+| Date | Phase | Completed | Notes |
+|------|-------|-----------|-------|
+| 2026-08-29 | 1–12 | Full MVP | Initial implementation from empty repo |
+
+---
+
+## How to Continue Development
+
+1. Check unchecked items above for next work
+2. Read `PROJECT_DOCUMENTATION.md` for architecture context
+3. Run `npm run dev` from root to start client + server
+4. Run `npm run seed` to reset demo data
+5. Run `npm test` for server tests
+
+---
+
+## Quick Commands
+
+```bash
+npm run install:all   # Install all dependencies
+npm run dev           # Start client + server
+npm run seed          # Seed demo data
+npm test              # Run server tests
+```
