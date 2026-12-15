@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
-import { getAccessToken } from '../api/client';
+import { auctionApi, getAccessToken } from '../api/client';
 import { useAuth } from './AuthContext';
 
 const SocketContext = createContext(null);
@@ -54,8 +54,20 @@ export function SocketProvider({ children }) {
     };
   }, []);
 
-  const placeBid = useCallback((auctionId, amount) => {
-    socketRef.current?.emit('bid:place', { auctionId, amount });
+  const placeBid = useCallback(async (auctionId, amount, requestId) => {
+    const socket = socketRef.current;
+    const retry = () => auctionApi.placeBid(auctionId, amount, requestId);
+    if (!socket?.connected) return retry();
+    let response;
+    try {
+      response = await socket.timeout(5000).emitWithAck('bid:place', { auctionId, amount, requestId });
+    } catch {
+      // The server may have committed before the acknowledgement was lost.
+      return retry();
+    }
+    if (response.ok) return response;
+    if (['TOKEN_EXPIRED', 'BID_UNCONFIRMED'].includes(response.code)) return retry();
+    throw new Error(response.reason);
   }, []);
 
   return (

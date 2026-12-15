@@ -27,6 +27,6 @@ export async function getUnreadCount(userId) {
 }
 
 export function notifyOnce(data) {
-  const eventKey = `${data.type}:${data.payload.auctionId}:${data.userId}`;
+  const eventKey = `${data.type}:${data.payload.bidId ?? data.payload.auctionId}:${data.userId}`;
   return Notification.updateOne({ eventKey }, { $setOnInsert: data }, { upsert: true });
 }

@@ -27,6 +27,18 @@ const auctionSchema = new mongoose.Schema(
     endTime: { type: Date, required: true },
     originalEndTime: Date,
     syncPending: Boolean,
+    // One durable event per auction, cleared only after history and alerts are persisted.
+    pendingBid: {
+      type: new mongoose.Schema({
+        bidderId: mongoose.Schema.Types.ObjectId,
+        previousBidderId: mongoose.Schema.Types.ObjectId,
+        amount: Number,
+        requestId: String,
+        placedAt: Date,
+        auctionVersion: Number,
+      }),
+      default: undefined,
+    },
     version: { type: Number, default: 0 },
     reserveMet: { type: Boolean, default: false },
     // ADVANCED extension fields
@@ -43,17 +55,19 @@ const auctionSchema = new mongoose.Schema(
 auctionSchema.set('toJSON', { transform(_doc, data) {
   data.hasReserve = data.reservePrice > 0;
   delete data.reservePrice;
+  delete data.pendingBid;
   return data;
 } });
 
 auctionSchema.index({ state: 1, endTime: 1 });
 auctionSchema.index({ state: 1, startTime: 1 });
+auctionSchema.index({ 'pendingBid._id': 1 }, { sparse: true });
 auctionSchema.index({ syncPending: 1 }, { sparse: true });
 
 
 auctionSchema.methods.getMinNextBid = function getMinNextBid() {
-  const base = this.currentBid > 0 ? this.currentBid : this.startPrice;
-  return this.currentBid > 0 ? base + this.minIncrement : this.startPrice;
+  if (!this.currentBid) return this.startPrice;
+  return (Math.round(this.currentBid * 100) + Math.round(this.minIncrement * 100)) / 100;
 };
 
 export const Auction = mongoose.model('Auction', auctionSchema);

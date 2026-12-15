@@ -35,7 +35,8 @@ export const placeBid = asyncHandler(async (req, res) => {
   const result = await auctionEngine.placeBid({
     auctionId: req.params.id,
     bidderId: req.user._id,
-    amount: parseFloat(req.body.amount),
+    amount: req.body.amount,
+    requestId: req.body.requestId,
   });
   res.status(201).json({ success: true, ...result });
 });

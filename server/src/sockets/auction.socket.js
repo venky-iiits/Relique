@@ -17,6 +17,7 @@ export function registerAuctionSockets(io) {
       if (!user?.isActive) return next(new Error('Invalid user'));
 
       socket.user = user;
+      socket.expiresAt = decoded.exp * 1000;
       socket.join(`user:${user._id}`);
       next();
     } catch {
@@ -39,19 +40,21 @@ export function registerAuctionSockets(io) {
       socket.leave(`auction:${auctionId}`);
     });
 
-    socket.on('bid:place', async ({ auctionId, amount }) => {
+    socket.on('bid:place', async (payload, ack) => {
+      const { auctionId, amount, requestId } = payload || {};
+      const respond = (ok, data) => {
+        if (typeof ack === 'function') ack({ ok, ...data });
+        else socket.emit(ok ? 'bid:accepted' : 'bid:rejected', data);
+      };
       try {
-        if (!['buyer', 'seller'].includes(socket.user.role)) {
-          throw new AppError('Only buyers can bid', 403, 'FORBIDDEN');
-        }
-        const result = await auctionEngine.placeBid({
-          auctionId,
-          bidderId: socket.user._id,
-          amount: parseFloat(amount),
-        });
-        socket.emit('bid:accepted', result);
+        if (Date.now() >= socket.expiresAt) throw new AppError('Session expired', 401, 'TOKEN_EXPIRED');
+        const eligible = await User.exists({ _id: socket.user._id, isActive: true, role: { $in: ['buyer', 'seller'] } });
+        if (!eligible) throw new AppError('Bidding unavailable for this account', 403, 'FORBIDDEN');
+        const result = await auctionEngine.placeBid({ auctionId, bidderId: socket.user._id, amount, requestId });
+        respond(true, result);
       } catch (err) {
-        socket.emit('bid:rejected', { reason: err.message, code: err.code || 'BID_REJECTED' });
+        respond(false, { auctionId, reason: err.isOperational ? err.message : 'Could not confirm bid. Refresh to check.',
+          code: err.isOperational ? err.code : 'BID_UNCONFIRMED' });
       }
     });
 
@@ -65,11 +68,12 @@ export function startCountdownBroadcast(io) {
   setInterval(async () => {
     try {
       const { Auction } = await import('../models/Auction.js');
-      const liveAuctions = await Auction.find({ state: { $in: ['LIVE', 'EXTENDED'] } }).select('_id endTime');
+      const liveAuctions = await Auction.find({ state: { $in: ['LIVE', 'EXTENDED'] } }).select('_id endTime version');
       const serverNow = new Date().toISOString();
       for (const auction of liveAuctions) {
         io.to(`auction:${auction._id}`).emit('auction:countdown', {
           auctionId: auction._id,
+          version: auction.version,
           endsAt: auction.endTime.toISOString(),
           serverNow,
         });

@@ -7,11 +7,13 @@ export async function runAuctionCycle() {
   const now = new Date();
   const due = await Auction.find({ $or: [
     { syncPending: true },
+    { 'pendingBid._id': { $exists: true } },
     { state: 'SCHEDULED', startTime: { $lte: now } },
     { state: { $in: ['LIVE', 'EXTENDED'] }, endTime: { $lte: now } },
   ] });
   for (const auction of due) {
     try {
+      if (auction.pendingBid) await auctionEngine.persistBid(auction);
       if (auction.syncPending) await auctionEngine.syncAuction(auction);
       if (auction.endTime <= now) await auctionEngine.closeAuction(auction.id);
       else if (auction.state === 'SCHEDULED' && auction.startTime <= now) await auctionEngine.openAuction(auction.id);

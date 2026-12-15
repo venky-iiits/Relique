@@ -4,6 +4,10 @@
 
 ### December 16, 2026
 
+- Concurrent bids use version-checked writes, cent-based minimum increments and a recoverable bid record. The current leader cannot raise their own manual bid.
+- Socket and HTTP requests share a bid reference. A lost acknowledgement can be retried without duplicating a bid or alert.
+- Tests cover equal-price races, 12 simultaneous bidders, retry conflicts, interrupted writes and a live Socket.IO client. Two isolated Chrome sessions verified the leading bidder, outbid feedback, reload and a deliberately dropped acknowledgement.
+
 - Admins can save a private draft, recover it after a reload, publish it, and revise its schedule before bidding opens. The seller’s accepted prices stay fixed.
 - The scheduler checks for due auctions at startup and every second. It retries interrupted listing, invoice and winner notification updates.
 - Chrome verification covered draft recovery, publication, rescheduling in Asia/Kolkata, UTC storage and the upcoming auction room using an isolated database. The full four-role browser journey remains pending.

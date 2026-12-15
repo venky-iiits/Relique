@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { auctionApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -20,59 +20,64 @@ export function AuctionRoomPage() {
   const [result, setResult] = useState(null);
   const [bidPulse, setBidPulse] = useState(false);
 
-  const loadAuction = useCallback(async () => {
-    const data = await auctionApi.getOne(id);
-    setAuction(data.auction);
-    setResult(null);
-    setBidHistory(data.bidHistory || []);
+  const latest = useRef(null);
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [receipt, setReceipt] = useState('');
+
+  const applySnapshot = useCallback(data => {
+    const next = data.auction;
+    if (next?._id !== id || !Array.isArray(data.bidHistory)) return;
+    const prev = latest.current;
+    const phase = state => ({ SCHEDULED: 0, LIVE: 1, EXTENDED: 2, UNSOLD: 3, PAYMENT_PENDING: 3, COMPLETED: 4 }[state] ?? 3);
+    if (prev?._id === id && (next.version < prev.version ||
+        (next.version === prev.version && phase(next.state) < phase(prev.state)))) return;
+    latest.current = next;
+    setAuction(next);
+    setBidHistory(data.bidHistory);
     setMinNextBid(data.minNextBid);
     setServerNow(data.serverNow);
-    setBidAmount(String(data.minNextBid));
+    if (prev?._id !== id || prev.version !== next.version) {
+      // A changed price requires a fresh selection before submission.
+      setBidAmount(prev?._id === id ? '' : String(data.minNextBid));
+    }
   }, [id]);
 
+  const loadAuction = useCallback(async () => {
+    applySnapshot(await auctionApi.getOne(id));
+  }, [id, applySnapshot]);
+
   useEffect(() => {
+    setResult(null);
+    setError('');
+    setReceipt('');
     loadAuction().catch(console.error);
   }, [loadAuction]);
 
   useEffect(() => {
-    if (!connected) return;
-    const cleanup = joinAuction(id, {
-      'auction:state': (data) => {
-        setAuction(data.auction);
-        setBidHistory(data.bidHistory || []);
-        setMinNextBid(data.minNextBid);
+    if (!connected) {
+      if (auction && !['LIVE', 'EXTENDED', 'SCHEDULED'].includes(auction.state)) return;
+      const timer = setInterval(() => loadAuction().catch(console.error), 5000);
+      return () => clearInterval(timer);
+    }
+    return joinAuction(id, {
+      'auction:state': applySnapshot,
+      'bid:placed': data => {
+        applySnapshot(data);
+        setBidPulse(true);
+        setTimeout(() => setBidPulse(false), 500);
+      },
+      'auction:countdown': data => {
+        if (data.auctionId !== id) return;
         setServerNow(data.serverNow);
-        setBidAmount(String(data.minNextBid));
+        if (data.version > latest.current?.version || latest.current?.state === 'SCHEDULED') loadAuction().catch(console.error);
       },
-      'bid:placed': (data) => {
-        setAuction(data.auction);
-        setBidHistory((prev) => [data.bid, ...prev.filter((b) => b._id !== data.bid._id)].slice(0, 20));
-        setMinNextBid(data.minNextBid);
-        setBidAmount(String(data.minNextBid));
-        setError('');
-        // Trigger pulse animation
-        setBidPulse(true);
-        setTimeout(() => setBidPulse(false), 500);
-      },
-      'bid:accepted': (data) => {
-        setAuction(data.auction);
-        setMinNextBid(data.minNextBid);
-        setBidAmount(String(data.minNextBid));
-        setError('');
-        setBidPulse(true);
-        setTimeout(() => setBidPulse(false), 500);
-      },
-      'bid:rejected': (data) => setError(data.reason),
-      'auction:countdown': (data) => {
-        if (data.auctionId === id) setServerNow(data.serverNow);
-      },
-      'auction:ended': (data) => {
+      'auction:ended': data => {
         setResult(data);
         loadAuction().catch(console.error);
       },
     });
-    return cleanup;
-  }, [id, joinAuction, loadAuction, connected]);
+  }, [id, joinAuction, loadAuction, connected, applySnapshot, auction?.state]);
 
   useEffect(() => {
     if (!auction || !['SCHEDULED', 'LIVE', 'EXTENDED'].includes(auction.state)) return;
@@ -82,23 +87,34 @@ export function AuctionRoomPage() {
     return () => clearTimeout(timer);
   }, [auction, serverNow, loadAuction]);
 
-  const handleBid = (e) => {
+  const handleBid = async e => {
     e.preventDefault();
-    setError('');
-    const amount = parseFloat(bidAmount);
-    if (isNaN(amount) || amount < minNextBid) {
+    if (submitting.current) return;
+    const amount = Number(bidAmount);
+    if (!Number.isFinite(amount) || amount < minNextBid) {
       setError(`Minimum bid is ${formatCurrency(minNextBid)}`);
       return;
     }
-    if (connected) {
-      placeBid(id, amount);
-    } else {
-      auctionApi.placeBid(id, amount).then(loadAuction).catch((err) => setError(err.message));
+    submitting.current = true;
+    setPending(true);
+    setError('');
+    setReceipt('');
+    try {
+      const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      const response = await placeBid(id, amount, requestId);
+      applySnapshot(response);
+      setReceipt(`Bid of ${formatCurrency(response.bid.amount)} accepted.`);
+    } catch (err) {
+      setError(err.message);
+      await loadAuction().catch(console.error);
+    } finally {
+      submitting.current = false;
+      setPending(false);
     }
   };
 
   const quickBid = (increment) => {
-    setBidAmount(String(minNextBid + increment));
+    setBidAmount(String(Math.round((minNextBid + increment) * 100) / 100));
   };
 
   if (!auction) return (
@@ -117,7 +133,8 @@ export function AuctionRoomPage() {
     sold: auction.state !== 'UNSOLD', winnerId: auction.winnerId?._id || auction.winnerId,
     finalPrice: auction.winningBid ?? auction.currentBid,
   });
-  const canBid = isAuthenticated && hasRole('buyer', 'seller') && user?._id !== (auction?.sellerId?._id || auction?.sellerId) && isLive && !ended;
+  const leading = Boolean(user && (auction.currentBidderId?._id || auction.currentBidderId) === user._id);
+  const canBid = !leading && isAuthenticated && hasRole('buyer', 'seller') && user?._id !== (auction?.sellerId?._id || auction?.sellerId) && isLive && !ended;
 
   return (
     <div className="bg-[#fcfbf9] min-h-[90vh]">
@@ -214,6 +231,11 @@ export function AuctionRoomPage() {
                   </div>
                 )}
 
+                {isLive && !ended && <div role="status" className="mt-4 text-center text-sm">
+                  {receipt && <p>{receipt}</p>}
+                  {leading && <p className="font-semibold text-green-700">You are the highest bidder.</p>}
+                  {!leading && receipt && <p>You have been outbid.</p>}
+                </div>}
                 {canBid && (
                   <form onSubmit={handleBid} className="mt-8 border-t border-ink/5 pt-8">
                     <label className="block text-sm font-semibold text-ink mb-4 text-center">Place Your Bid</label>
@@ -235,6 +257,7 @@ export function AuctionRoomPage() {
                         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink/40 font-serif text-xl">$</span>
                         <input
                           type="number"
+                          required disabled={pending} placeholder={String(minNextBid)}
                           step="0.01"
                           min={minNextBid}
                           value={bidAmount}
@@ -242,8 +265,8 @@ export function AuctionRoomPage() {
                           className="w-full rounded-2xl border-2 border-ink/10 bg-[#fbfbfb] pl-10 pr-4 py-4 text-2xl font-medium focus:border-gold focus:ring-0 outline-none transition-all"
                         />
                       </div>
-                      <button type="submit" className="shrink-0 rounded-2xl bg-ink px-8 py-4 text-lg font-bold text-white hover:bg-ink/90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5">
-                        Bid Now
+                      <button type="submit" disabled={pending} className="shrink-0 rounded-2xl bg-ink px-8 py-4 text-lg font-bold text-white hover:bg-ink/90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5">
+                        {pending ? 'Submitting…' : 'Bid Now'}
                       </button>
                     </div>
                     

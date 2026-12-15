@@ -130,7 +130,7 @@ Defined in `server/src/utils/constants.js` → `ROLES = ['buyer', 'seller', 'exp
 |------------|:-----:|:------:|:------:|:-----:|
 | Browse listings / auctions | ✓ | ✓ | ✓ | ✓ |
 | Register / login | ✓ | ✓ | ✓ | ✓ |
-| Place bids (REST or Socket) | ✓ | ✗ | ✗ | ✓ |
+| Place bids (REST or Socket) | ✓ | ✓ | ✗ | ✗ |
 | Watchlist | ✓ | ✗ | ✗ | ✓ |
 | Create / submit listings | ✗ | ✓* | ✗ | ✓ |
 | Manage provenance | ✗ | ✓ | ✓ | ✓ |
@@ -243,9 +243,9 @@ sequenceDiagram
     WS-->>FE: auction:state
 
     B->>FE: Place bid
-    FE->>WS: bid:place { auctionId, amount }
-    WS->>DB: placeBid (transaction)
-    WS-->>FE: bid:accepted (bidder)
+    FE->>WS: bid:place { auctionId, amount, requestId }
+    WS->>DB: placeBid (conditional auction write)
+    WS-->>FE: Acknowledgement with bid receipt
     WS-->>FE: bid:placed (room)
     WS-->>FE: notification:new (outbid user)
 ```
@@ -302,8 +302,8 @@ The winner selects Pay now in Orders. A verified paid Stripe Checkout event comp
 | Reserve must be met for sale | `closeAuction()` logic | Protects seller floor price |
 | One auction per listing | `listingId` unique index on Auction | Prevents duplicate auctions |
 | One order per auction | `auctionId` unique index on Order | Single winner per lot |
-| Sellers cannot bid | Role + sellerId check | Conflict of interest |
-| Only buyers (and admin) can bid | Socket + REST RBAC | Role separation |
+| Sellers cannot bid on their own listings | Seller ID check | Conflict of interest |
+| Only buyers and sellers can bid | Socket + REST RBAC | Role separation |
 | Registration limited to buyer/seller | `auth.service.registerUser()` | expert/admin created by seed/admin |
 | Password minimum 8 characters | `auth.controller` validation | Basic security |
 | Stripe webhook requires raw body | `app.js` raw middleware on webhook path | Signature verification |
@@ -451,7 +451,7 @@ server/src/
 | **Sockets** | Real-time event bridge to services | `auction.socket.js` |
 | **Jobs** | Time-based automation | Open/close auctions, ending-soon alerts |
 
-**Why service layer for auction engine:** Bid placement requires MongoDB transactions, Socket.IO broadcasts, and notification creation. Keeping this in `auctionEngine.service.js` lets both REST (`POST /bids`) and Socket (`bid:place`) share identical logic — single source of truth prevents race conditions between channels.
+**Why service layer for auction engine:** Bid placement coordinates a conditional auction update, history, Socket.IO broadcasts and notifications. Keeping this in `auctionEngine.service.js` lets both REST (`POST /bids`) and Socket (`bid:place`) share identical logic — single source of truth prevents race conditions between channels.
 
 ---
 
@@ -672,7 +672,7 @@ erDiagram
 | GET | `/` | ✗ | — | List auctions (`state=live\|upcoming\|ended`) |
 | GET | `/:id` | ✗ | — | Auction snapshot + bid history |
 | GET | `/:id/bids` | ✗ | — | Full bid history |
-| POST | `/:id/bids` | ✓ | buyer, admin | Place bid (REST fallback) |
+| POST | `/:id/bids` | ✓ | buyer, seller | Place bid (REST fallback) |
 
 ### 18.5 Admin — `/admin` (all require admin role)
 
@@ -758,7 +758,7 @@ Authentication: JWT passed via `socket.handshake.auth.token`.
 |-------|---------|---------|-------------|
 | `auction:join` | `{ auctionId }` | Join room + emit snapshot | Enter auction room |
 | `auction:leave` | `{ auctionId }` | Leave room | Exit auction room |
-| `bid:place` | `{ auctionId, amount }` | `auctionEngine.placeBid()` | Place live bid |
+| `bid:place` | `{ auctionId, amount, requestId }` | `auctionEngine.placeBid()` | Place live bid |
 | `auction:subscribe_countdown` | `{ auctionId }` | Join room | Subscribe to countdown ticks |
 
 ### Server → Client
@@ -766,8 +766,8 @@ Authentication: JWT passed via `socket.handshake.auth.token`.
 | Event | Payload | When |
 |-------|---------|------|
 | `auction:state` | `{ auction, minNextBid, bidHistory, serverNow }` | On join / state change |
-| `bid:placed` | `{ bid, auction, minNextBid }` | Any successful bid (room broadcast) |
-| `bid:accepted` | `{ bid, auction, minNextBid }` | Bidder confirmation |
+| `bid:placed` | `{ bid, auction, bidHistory, minNextBid, serverNow }` | Any successful bid (room broadcast) |
+| `bid:accepted` | `{ bid, auction, minNextBid }` | Legacy confirmation for clients without acknowledgements |
 | `bid:rejected` | `{ reason, code }` | Invalid bid |
 | `auction:countdown` | `{ auctionId, endsAt, serverNow }` | Every 1s for live auctions |
 | `auction:ended` | `{ sold, winnerId?, finalPrice, orderId? }` | Auction closed |
@@ -805,7 +805,7 @@ flowchart TB
 
     subgraph Database
         MONGO[(MongoDB)]
-        AE -->|transaction| MONGO
+        AE -->|conditional write| MONGO
     end
 
     SC <-->|WebSocket| SIO
@@ -816,29 +816,20 @@ flowchart TB
 ### Why This Architecture
 
 1. **Single bid engine** — Both Socket and REST call `placeBid()` in `auctionEngine.service.js`. Eliminates dual validation paths.
-2. **MongoDB transactions** — Bid + auction update atomic within a session. Prevents partial state on failure.
+2. **MongoDB optimistic concurrency** — One conditional write commits the new auction price and a recoverable bid event. The history and notification collections are updated separately.
 3. **Room-based broadcast** — Only clients in `auction:{id}` receive bid updates. Scales better than global emit.
 4. **Server-authoritative countdown** — 1-second broadcast with `serverNow` prevents client clock drift from showing wrong time.
 5. **Cron for lifecycle** — Opening/closing auctions doesn't depend on clients being connected. Reliable even at 3 AM.
 
-### Bid Placement Flow (Detailed)
+### Bid placement and recovery
 
-```
-bid:place received
-  → Validate role (buyer/admin)
-  → Start MongoDB transaction
-  → Load auction, check state ∈ BIDDABLE_STATES
-  → Check endTime > now
-  → Check bidder ≠ seller
-  → Check amount ≥ getMinNextBid()
-  → Mark previous winning bids isWinning=false
-  → Create new Bid (isWinning=true, auctionVersion++)
-  → Update auction (currentBid, currentBidderId, bidCount, version, reserveMet)
-  → Commit transaction
-  → Emit bid:placed to auction room
-  → If previous bidder exists → create outbid notification + emit notification:new
-  → Return bid:accepted to bidder
-```
+1. Both transports call `placeBid`. A submission carries a unique `requestId` scoped to the auction and bidder. Retrying the same amount returns the original receipt. Reusing the reference with another amount returns a conflict.
+2. The engine verifies the bidding window, role restrictions, leading bidder, amount precision and minimum increment. It retries version conflicts up to 16 attempts. The write checks MongoDB time against the opening and closing timestamps.
+3. The auction update stores the price, leader, count, revision, reserve status and a private pending bid together. Only one request can commit against a given version.
+4. A pending bid must be recorded in history before another bid can commit. Its ID also deduplicates outbid alerts. If processing stops, the next reader, bidder, closer or scheduler pass can finish it. This works with standalone MongoDB. History and notifications may briefly lag the auction during recovery.
+5. The room receives a versioned snapshot with up to 20 recent bids. Older snapshots cannot roll back the displayed auction. Reconnecting requests a fresh snapshot. The client retries over HTTP after five seconds without a socket acknowledgement, using the same reference.
+
+The highest bidder cannot increase their own manual bid. Once another bidder takes the lead, the previous bidder may bid again. Bid amounts use USD with at most two decimal places.
 
 ---
 
@@ -911,7 +902,7 @@ sequenceDiagram
 - **XSS:** React escapes by default; refresh token in HttpOnly cookie
 - **CSRF:** SameSite cookie + CORS origin check
 - **Bid manipulation:** All validation server-side; client amount is advisory only
-- **Replay bids:** Transaction + version field on auction/bids
+- **Replay bids:** Bidder-scoped request reference and conditional auction version update
 - **Unauthorized admin:** All `/admin/*` routes require `authorize('admin')`
 
 ---
@@ -1325,7 +1316,7 @@ Script: `server/seeds/seed.js`
 |-------|------|----------|-------|
 | Unit / Integration | Jest + Supertest | `server/tests/` | Auth API, auction engine |
 | Manual E2E | Browser | All pages | Full user workflows |
-| Socket | Manual | Auction room | Real-time bid flow |
+| Socket | Jest + Socket.IO client | Auction room | Bid broadcast, acknowledgement and HTTP retry |
 | Payment | Stripe test mode + mock-pay | Orders page | Checkout flow |
 
 ### Test Setup
@@ -1336,7 +1327,6 @@ Script: `server/seeds/seed.js`
 
 ### What's Not Tested (Gaps)
 
-- Socket.IO integration tests
 - Stripe webhook integration tests
 - Frontend component tests
 - E2E automation (Cypress/Playwright)
@@ -1362,7 +1352,10 @@ Script: `server/seeds/seed.js`
 | Reject bid below minimum | Throws "Minimum bid" |
 | Accept valid bid | `currentBid` updated, bidder set |
 | Reject self-bidding | Throws "Sellers cannot bid" |
-| Concurrent bids | Highest bid wins |
+| Simultaneous equal bids | One accepted bid and one leader |
+| Twelve simultaneous bids | Every accepted price has a matching history record |
+| Interrupted history update | Recovery completes before closing |
+| Socket and HTTP retries | One receipt and one recorded bid |
 | Close — reserve not met | State → `UNSOLD` |
 | Close — reserve met | State → `PAYMENT_PENDING`, winner set |
 
@@ -1473,7 +1466,7 @@ docker-compose.yml
 |----------|--------|-----|
 | **Monorepo with separate client/server** | `client/` + `server/` | Independent deploy, clear boundaries, shared nothing |
 | **MongoDB over SQL** | Document store | Flexible listing metadata, embedded provenance events, text search |
-| **Service layer for auction engine** | `auctionEngine.service.js` | Shared by REST + Socket; transactional integrity |
+| **Service layer for auction engine** | `auctionEngine.service.js` | Shared validation and recovery for REST and Socket.IO |
 | **Socket.IO over raw WebSockets** | Socket.IO 4 | Rooms, reconnection, fallback transport, auth middleware |
 | **JWT + HttpOnly refresh cookie** | Dual token | Balance SPA convenience with XSS mitigation |
 | **Cron over setTimeout** | node-cron | Survives server restarts; no in-memory timers lost |
@@ -1500,7 +1493,7 @@ docker-compose.yml
 | **No message queue for notifications** | Yes | Bull/BullMQ | Synchronous create is fast enough for MVP volume |
 | **Placeholder images without Cloudinary** | Yes | Fail hard | Developer experience — works out of the box |
 | **Manual expert valuation** | Yes | ML pricing | Trust and accuracy over automation in art market |
-| **Monolithic server** | Yes | Microservices | MVP complexity; auction engine benefits from local transactions |
+| **Monolithic server** | Yes | Microservices | Single-process Socket.IO rooms |
 
 ---
 
@@ -1508,7 +1501,7 @@ docker-compose.yml
 
 | Challenge | Solution |
 |-----------|----------|
-| **Concurrent bidding race conditions** | MongoDB transactions in `placeBid()`; atomic auction version increment |
+| **Concurrent bidding race conditions** | Version-checked auction updates and retryable history writes |
 | **Socket + REST bid parity** | Single `auctionEngine.placeBid()` called from both paths |
 | **Client clock drift in countdown** | Server broadcasts `serverNow` + `endsAt` every second |
 | **Stripe webhook raw body** | Special-case middleware before `express.json()` in `app.js` |
@@ -1530,7 +1523,7 @@ docker-compose.yml
 
 1. **Frontend:** React SPA with Vite and Tailwind. Context providers manage auth and Socket.IO. The auction room subscribes to bid events and falls back to REST if disconnected.
 
-2. **Backend:** Express 5 REST API with a dedicated auction engine service. Bid placement runs inside MongoDB transactions — validate state, check increment, update auction, create bid, notify outbid user — all atomic.
+2. **Backend:** Express 5 REST API with a dedicated auction engine service. A conditional MongoDB write commits the price and pending bid together. History and alerts can be safely retried.
 
 3. **Real-time:** Socket.IO rooms per auction. Server-authoritative countdown prevents clock cheating. Cron jobs open/close auctions independently of client connections.
 
@@ -1573,7 +1566,7 @@ A: Access tokens in localStorage enable Socket.IO auth via handshake. Refresh in
 ### Real-Time Bidding
 
 **Q: How do you prevent race conditions in bidding?**  
-A: MongoDB multi-document transactions in `placeBid()`. The auction document is read, validated, and updated atomically with the new bid. The `version` field tracks auction state changes.
+A version check lets one bid commit at a time. Competing bidders reload the auction and must still meet the new minimum. Pending bid details are stored with the price for recovery.
 
 **Q: What happens if Socket.IO disconnects?**  
 A: The auction room falls back to REST (`POST /auctions/:id/bids`). On reconnect, `auction:join` sends a fresh snapshot. Bids placed via REST go through the same engine, so state stays consistent.
@@ -1619,15 +1612,15 @@ A: `auditLog` middleware logs actor, action, entity, metadata, IP, and user agen
 ### Scalability
 
 **Q: How would you scale this for 10,000 concurrent bidders?**  
-A: Short-term: Redis adapter for Socket.IO horizontal scaling, connection pooling for MongoDB, rate limiting on bid endpoints. Medium-term: dedicated bid processing queue, read replicas for auction snapshots, CDN for static assets. The transaction-based engine is the bottleneck — could move to optimistic locking with retry or event sourcing for bids.
+A: Short-term: Redis adapter for Socket.IO horizontal scaling, connection pooling for MongoDB, rate limiting on bid endpoints. Medium-term: dedicated bid processing queue, read replicas for auction snapshots, CDN for static assets. Measure contention and retry rates before increasing capacity.
 
 **Q: Why no Redis currently?**  
-A: MVP targets single-server deployment. Socket.IO rooms and MongoDB transactions work without Redis at moderate scale. Schema and engine design don't preclude adding Redis later.
+A: MVP targets single-server deployment. The server uses local Socket.IO rooms and conditional MongoDB updates. Schema and engine design don't preclude adding Redis later.
 
 ### Testing
 
 **Q: What's your testing strategy?**  
-A: Jest tests for auth API and auction engine (the highest-risk logic). Manual E2E for Socket.IO and Stripe flows. Auction engine tests cover bid validation, self-bid rejection, concurrent bids, and reserve-based close outcomes.
+A: Jest tests for auth API and auction engine (the highest-risk logic). Socket.IO uses a real test client. Stripe checkout requires separate sandbox verification. Auction engine tests cover bid validation, self-bid rejection, concurrent bids, and reserve-based close outcomes.
 
 ### Design Decisions
 

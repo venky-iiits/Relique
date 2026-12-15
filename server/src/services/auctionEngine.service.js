@@ -28,25 +28,25 @@ function emitToUser(userId, event, data) {
   }
 }
 
+// Prices strictly increase. Bound history by the price read with this snapshot
+// so a later commit cannot leak into an earlier auction revision.
+async function historyFor(auction, limit) {
+  if (auction.pendingBid) await persistBid(auction);
+  const bids = await Bid.find({ auctionId: auction._id, amount: { $lte: auction.currentBid } })
+    .select('-proxyMaxAmount').sort({ amount: -1 }).limit(limit)
+    .populate('bidderId', 'profile.firstName profile.lastName');
+  for (const bid of bids) bid.isWinning = bid.amount === auction.currentBid;
+  return bids;
+}
+
 export async function getAuctionSnapshot(auctionId) {
   const auction = await Auction.findOne({ _id: auctionId, state: { $ne: 'DRAFT' } })
     .populate('listingId', 'title images category era')
-    .populate('currentBidderId', 'profile.firstName profile.lastName email')
-    .populate('winnerId', 'profile.firstName profile.lastName email');
-
+    .populate('currentBidderId', 'profile.firstName profile.lastName')
+    .populate('winnerId', 'profile.firstName profile.lastName');
   if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
-
-  const bids = await Bid.find({ auctionId })
-    .sort({ placedAt: -1 })
-    .limit(20)
-    .populate('bidderId', 'profile.firstName profile.lastName');
-
-  return {
-    auction,
-    minNextBid: auction.getMinNextBid(),
-    bidHistory: bids,
-    serverNow: new Date().toISOString(),
-  };
+  const bidHistory = await historyFor(auction, 20);
+  return { auction, minNextBid: auction.getMinNextBid(), bidHistory, serverNow: new Date().toISOString() };
 }
 
 function validateBidRequest(auction, bidderId, amount) {
@@ -56,7 +56,6 @@ function validateBidRequest(auction, bidderId, amount) {
 
   const now = new Date();
   if (now < auction.startTime) throw new AppError('Auction has not started', 400, 'AUCTION_NOT_LIVE');
-  if (!Number.isFinite(amount)) throw new AppError('Invalid bid', 400, 'INVALID_BID');
   if (now >= auction.endTime) {
     throw new AppError('Auction has ended', 400, 'AUCTION_ENDED');
   }
@@ -65,79 +64,100 @@ function validateBidRequest(auction, bidderId, amount) {
     throw new AppError('Sellers cannot bid on their own auctions', 400, 'SELF_BID');
   }
 
+  if (auction.currentBidderId?.equals(bidderId)) {
+    throw new AppError('You already have the leading bid', 409, 'ALREADY_LEADING');
+  }
   const minBid = auction.getMinNextBid();
   if (amount < minBid) {
     throw new AppError(`Minimum bid is ${minBid}`, 400, 'BID_TOO_LOW');
   }
 }
 
-export async function placeBid({ auctionId, bidderId, amount }) {
-  const maxRetries = 5;
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    const auction = await Auction.findById(auctionId);
-    if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
-
-    validateBidRequest(auction, bidderId, amount);
-
-    const previousBidderId = auction.currentBidderId?.toString();
-    const previousVersion = auction.version;
-
-    const updated = await Auction.findOneAndUpdate(
-      {
-        _id: auctionId,
-        version: previousVersion,
-        state: { $in: BIDDABLE_STATES },
-        startTime: { $lte: new Date() },
-        endTime: { $gt: new Date() },
-      },
-      {
-        $set: {
-          currentBid: amount,
-          currentBidderId: bidderId,
-          reserveMet: auction.reservePrice ? amount >= auction.reservePrice : true,
-        },
-        $inc: { bidCount: 1, version: 1 },
-      },
-      { returnDocument: 'after' }
-    );
-
-    if (!updated) {
-      if (attempt < maxRetries - 1) continue;
-      throw new AppError('Bid conflict, please retry', 409, 'BID_CONFLICT');
-    }
-
-    await Bid.updateMany({ auctionId, isWinning: true }, { isWinning: false });
-
-    const bid = await Bid.create({
-      auctionId,
-      bidderId,
-      amount,
-      isWinning: true,
-      auctionVersion: updated.version,
+// A standalone MongoDB server cannot commit multiple collections in one
+// transaction. The auction write is the commit. Replaying its pending event
+// is safe even when another worker has already applied a later bid.
+export async function persistBid(auction) {
+  const pending = auction.pendingBid;
+  if (!pending) return;
+  const auctionId = auction._id;
+  const { _id, amount, bidderId, previousBidderId, requestId, placedAt, auctionVersion } = pending;
+  await Bid.updateMany({ auctionId, isWinning: true, amount: { $lt: amount } }, { isWinning: false });
+  await Bid.updateOne({ _id }, { $setOnInsert: {
+    auctionId, amount, bidderId, placedAt, auctionVersion, requestId, isWinning: true,
+  } }, { upsert: true });
+  if (previousBidderId) {
+    await notificationService.notifyOnce({
+      userId: previousBidderId, type: 'outbid', title: 'You have been outbid',
+      message: `A new bid of $${amount} was placed on an auction you were winning.`,
+      payload: { auctionId, amount, bidId: _id },
     });
-
-    const snapshot = await getAuctionSnapshot(auctionId);
+  }
+  const cleared = await Auction.updateOne({ _id: auctionId, 'pendingBid._id': _id },
+    { $unset: { pendingBid: 1 } }, { timestamps: false });
+  if (cleared.modifiedCount && ioInstance) {
+    if (previousBidderId) emitToUser(previousBidderId, 'notification:new', { type: 'outbid', auctionId });
+    // Broadcast the revision that committed, even if a newer bid is already arriving.
+    const revision = Auction.hydrate(auction.toObject({ depopulate: true }));
+    revision.pendingBid = undefined;
+    await revision.populate([
+      { path: 'listingId', select: 'title images category era' },
+      { path: 'currentBidderId', select: 'profile.firstName profile.lastName' },
+    ]);
+    const bidHistory = await historyFor(revision, 20);
     emitToAuction(auctionId, 'bid:placed', {
-      bid,
-      auction: snapshot.auction,
-      minNextBid: snapshot.minNextBid,
+      auction: revision, bidHistory, bid: bidHistory[0], minNextBid: revision.getMinNextBid(),
+      serverNow: new Date().toISOString(),
     });
+  }
+}
 
-    if (previousBidderId && previousBidderId !== bidderId.toString()) {
-      await notificationService.createNotification({
-        userId: previousBidderId,
-        type: 'outbid',
-        title: 'You have been outbid',
-        message: `A new bid of $${amount} was placed on an auction you were winning.`,
-        payload: { auctionId, amount },
-      });
-      emitToUser(previousBidderId, 'notification:new', { type: 'outbid', auctionId });
-    }
-
-    return { bid, auction: snapshot.auction, minNextBid: snapshot.minNextBid };
+export async function placeBid({ auctionId, bidderId, amount, requestId }) {
+  if (typeof amount === 'string' && /^\d+(?:\.\d{1,2})?$/.test(amount)) amount = Number(amount);
+  if (typeof amount !== 'number' || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) ||
+      Math.round(amount * 100) / 100 !== amount) {
+    throw new AppError('Use a positive bid with at most two decimals', 400, 'INVALID_BID');
+  }
+  if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{1,100}$/.test(requestId))) {
+    throw new AppError('Invalid bid reference', 400, 'INVALID_REQUEST_ID');
   }
 
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const auction = await Auction.findById(auctionId);
+    if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
+    if (auction.pendingBid) await persistBid(auction);
+    if (requestId) {
+      const prior = await Bid.findOne({ auctionId, bidderId, requestId }).select('-proxyMaxAmount');
+      if (prior) {
+        if (prior.amount !== amount) throw new AppError('Bid reference already used', 409, 'REQUEST_CONFLICT');
+        const snapshot = await getAuctionSnapshot(auctionId);
+        prior.isWinning = prior.amount === snapshot.auction.currentBid;
+        return { bid: prior, replayed: true, ...snapshot };
+      }
+    }
+    validateBidRequest(auction, bidderId, amount);
+    const version = Math.max(auction.version, auction.bidCount) + 1;
+    const placedAt = new Date();
+    const updated = await Auction.findOneAndUpdate({
+      _id: auctionId, version: auction.version, pendingBid: { $exists: false },
+      state: { $in: BIDDABLE_STATES },
+      $expr: { $and: [{ $lte: ['$startTime', '$$NOW'] }, { $gt: ['$endTime', '$$NOW'] }] },
+    }, {
+      $set: {
+        currentBid: amount, currentBidderId: bidderId, version,
+        reserveMet: !auction.reservePrice || amount >= auction.reservePrice,
+        pendingBid: { bidderId, amount, requestId, placedAt, auctionVersion: version,
+          previousBidderId: auction.currentBidderId },
+      },
+      $inc: { bidCount: 1 },
+    }, { returnDocument: 'after' });
+    if (!updated) continue;
+    const bidId = updated.pendingBid._id;
+    await persistBid(updated);
+    const snapshot = await getAuctionSnapshot(auctionId);
+    const bid = snapshot.bidHistory.find(item => item._id.equals(bidId)) ||
+      await Bid.findById(bidId).select('-proxyMaxAmount');
+    return { bid, ...snapshot };
+  }
   throw new AppError('Bid conflict, please retry', 409, 'BID_CONFLICT');
 }
 
@@ -203,6 +223,7 @@ export async function closeAuction(auctionId) {
   const auction = await Auction.findById(auctionId);
   if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
 
+  if (auction.pendingBid) await persistBid(auction);
   if (!['SCHEDULED', 'LIVE', 'EXTENDED'].includes(auction.state)) return auction;
   if (new Date() < auction.endTime) return auction;
 
@@ -299,8 +320,7 @@ export async function createDraftAuction({
 }
 
 export async function getBidHistory(auctionId, limit = 50) {
-  return Bid.find({ auctionId })
-    .sort({ placedAt: -1 })
-    .limit(limit)
-    .populate('bidderId', 'profile.firstName profile.lastName');
+  const auction = await Auction.findOne({ _id: auctionId, state: { $ne: 'DRAFT' } });
+  if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
+  return historyFor(auction, limit);
 }
