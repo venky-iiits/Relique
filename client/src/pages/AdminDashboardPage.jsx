@@ -1,3 +1,4 @@
+import { AuctionSchedule } from '../components/AuctionSchedule';
 import { ValuationTerms } from '../components/ValuationTerms';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,14 +9,7 @@ export function AdminDashboardPage() {
   const [stats, setStats] = useState(null);
   const [pendingListings, setPendingListings] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
-  const [auctionForm, setAuctionForm] = useState({
-    listingId: '',
-    startPrice: '',
-    reservePrice: '',
-    minIncrement: '10',
-    startTime: '',
-    endTime: '',
-  });
+  const [schedule, setSchedule] = useState([]);
   const [approved, setApproved] = useState([]);
   const [experts, setExperts] = useState([]);
   const [applicants, setApplicants] = useState([]);
@@ -25,6 +19,7 @@ export function AdminDashboardPage() {
   async function reload() {
     const data = await adminApi.dashboard();
     setApproved(data.approved);
+    setSchedule(data.schedule);
     setStats(data.stats);
     setAuditLogs(data.recentAudit);
     setPendingListings(data.reviews);
@@ -51,20 +46,6 @@ export function AdminDashboardPage() {
     const reason = prompt('Reason for rejection')?.trim();
     if (reason) review(() => seller ? adminApi.verifySeller(id, 'reject', reason) : adminApi.rejectListing(id, reason), 'Review saved');
   }
-
-  const createAuction = async (e) => {
-    e.preventDefault();
-    await review(async () => {
-      const auction = await adminApi.createAuction({
-        ...auctionForm,
-        startPrice: parseFloat(auctionForm.startPrice),
-        reservePrice: parseFloat(auctionForm.reservePrice) || undefined,
-        minIncrement: parseFloat(auctionForm.minIncrement),
-      });
-      await adminApi.scheduleAuction(auction.auction._id);
-      setAuctionForm({ ...auctionForm, listingId: '' });
-    }, 'Auction created and scheduled');
-  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12">
@@ -133,24 +114,7 @@ export function AdminDashboardPage() {
         </div>
       </section>
 
-      <section className="mt-12">
-        <h2 className="font-serif text-xl">Schedule Auction</h2>
-        <form onSubmit={createAuction} className="mt-4 grid gap-4 rounded-lg border border-ink/10 bg-white p-6 sm:grid-cols-2">
-          <select required aria-label="Approved listing" value={auctionForm.listingId} className="rounded border p-3 sm:col-span-2" onChange={event => {
-            const selected = approved.find(l => l._id === event.target.value);
-            const terms = selected?.terms[0];
-            setAuctionForm({ ...auctionForm, listingId: event.target.value, startPrice: terms?.startPrice ?? '', reservePrice: terms?.reservePrice ?? '' });
-          }}>
-            <option value="">Select an approved listing</option>
-            {approved.map(l => <option key={l._id} value={l._id}>{l.title}</option>)}
-          </select>
-          {auctionForm.listingId && <p className="sm:col-span-2">Agreed opening bid ${auctionForm.startPrice} · Reserve ${auctionForm.reservePrice}</p>}
-          <input required type="number" placeholder="Min Increment" value={auctionForm.minIncrement} onChange={(e) => setAuctionForm({ ...auctionForm, minIncrement: e.target.value })} className="rounded border px-3 py-2" />
-          <input required type="datetime-local" value={auctionForm.startTime} onChange={(e) => setAuctionForm({ ...auctionForm, startTime: e.target.value })} className="rounded border px-3 py-2" />
-          <input required type="datetime-local" value={auctionForm.endTime} onChange={(e) => setAuctionForm({ ...auctionForm, endTime: e.target.value })} className="rounded border px-3 py-2" />
-          <button type="submit" disabled={busy} className="rounded bg-ink py-2 text-white sm:col-span-2">Create & Schedule Auction</button>
-        </form>
-      </section>
+      <AuctionSchedule approved={approved} schedule={schedule} reload={reload} />
 
       <section className="mt-12">
         <h2 className="font-serif text-xl">Recent Audit Logs</h2>

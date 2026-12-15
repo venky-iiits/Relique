@@ -2,6 +2,12 @@
 
 **Portfolio revision in progress** — The original checklist below records the initial prototype.
 
+### December 16, 2026
+
+- Admins can save a private draft, recover it after a reload, publish it, and revise its schedule before bidding opens. The seller’s accepted prices stay fixed.
+- The scheduler checks for due auctions at startup and every second. It retries interrupted listing, invoice and winner notification updates.
+- Chrome verification covered draft recovery, publication, rescheduling in Asia/Kolkata, UTC storage and the upcoming auction room using an isolated database. The full four-role browser journey remains pending.
+
 ### December 15, 2026
 
 - Buyers can request selling access from their profile. Admins can approve or reject with a reason. Rejected applicants can reapply.

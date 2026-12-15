@@ -11,20 +11,12 @@ function generateInvoiceNumber() {
 }
 
 export async function createOrderFromAuction(auction) {
-  const existing = await Order.findOne({ auctionId: auction._id });
-  if (existing) return existing;
-
-  const order = await Order.create({
-    auctionId: auction._id,
-    listingId: auction.listingId,
-    buyerId: auction.winnerId,
-    sellerId: auction.sellerId,
-    amount: auction.winningBid,
-    status: 'pending_payment',
-    invoiceNumber: generateInvoiceNumber(),
-  });
-
-  return order;
+  return Order.findOneAndUpdate({ auctionId: auction._id }, {
+    $setOnInsert: {
+      listingId: auction.listingId, buyerId: auction.winnerId, sellerId: auction.sellerId,
+      amount: auction.winningBid, status: 'pending_payment', invoiceNumber: generateInvoiceNumber(),
+    },
+  }, { upsert: true, returnDocument: 'after' });
 }
 
 export async function getOrdersForUser(userId, role) {

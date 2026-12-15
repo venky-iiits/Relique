@@ -8,6 +8,7 @@ const notificationSchema = new mongoose.Schema(
     title: { type: String, required: true },
     message: { type: String, required: true },
     payload: { type: mongoose.Schema.Types.Mixed },
+    eventKey: { type: String, unique: true, sparse: true },
     read: { type: Boolean, default: false },
   },
   { timestamps: true }

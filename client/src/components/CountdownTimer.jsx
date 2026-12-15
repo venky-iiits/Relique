@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getTimeRemaining } from '../utils/formatters';
 
-export function CountdownTimer({ endTime, serverNow }) {
+export function CountdownTimer({ endTime, serverNow, upcoming = false }) {
   const [remaining, setRemaining] = useState(getTimeRemaining(endTime));
 
   useEffect(() => {
@@ -35,9 +35,9 @@ export function CountdownTimer({ endTime, serverNow }) {
 
   return (
     <div className={`rounded-lg border p-4 text-center ${urgent ? 'border-red-300 bg-red-50' : 'border-gold/30 bg-gold/5'}`}>
-      <p className="text-xs uppercase tracking-widest text-muted">Time Remaining</p>
+      <p className="text-xs uppercase tracking-widest text-muted">{upcoming ? 'Bidding opens in' : 'Time remaining'}</p>
       <p className={`mt-2 font-serif text-3xl tabular-nums ${urgent ? 'text-red-600' : 'text-ink'}`}>
-        {remaining.total <= 0 ? 'ENDED' : `${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`}
+        {remaining.total <= 0 ? (upcoming ? 'Opening…' : 'Ended') : `${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`}
       </p>
     </div>
   );

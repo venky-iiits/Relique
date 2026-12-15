@@ -2,7 +2,7 @@ import { Auction } from '../models/Auction.js';
 import { Bid } from '../models/Bid.js';
 import { Listing } from '../models/Listing.js';
 import { AppError } from '../utils/AppError.js';
-import { BIDDABLE_STATES, canTransition } from '../utils/auctionStates.js';
+import { BIDDABLE_STATES } from '../utils/auctionStates.js';
 import * as notificationService from './notification.service.js';
 import * as orderService from './order.service.js';
 
@@ -29,7 +29,7 @@ function emitToUser(userId, event, data) {
 }
 
 export async function getAuctionSnapshot(auctionId) {
-  const auction = await Auction.findById(auctionId)
+  const auction = await Auction.findOne({ _id: auctionId, state: { $ne: 'DRAFT' } })
     .populate('listingId', 'title images category era')
     .populate('currentBidderId', 'profile.firstName profile.lastName email')
     .populate('winnerId', 'profile.firstName profile.lastName email');
@@ -55,6 +55,8 @@ function validateBidRequest(auction, bidderId, amount) {
   }
 
   const now = new Date();
+  if (now < auction.startTime) throw new AppError('Auction has not started', 400, 'AUCTION_NOT_LIVE');
+  if (!Number.isFinite(amount)) throw new AppError('Invalid bid', 400, 'INVALID_BID');
   if (now >= auction.endTime) {
     throw new AppError('Auction has ended', 400, 'AUCTION_ENDED');
   }
@@ -86,6 +88,7 @@ export async function placeBid({ auctionId, bidderId, amount }) {
         _id: auctionId,
         version: previousVersion,
         state: { $in: BIDDABLE_STATES },
+        startTime: { $lte: new Date() },
         endTime: { $gt: new Date() },
       },
       {
@@ -96,7 +99,7 @@ export async function placeBid({ auctionId, bidderId, amount }) {
         },
         $inc: { bidCount: 1, version: 1 },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!updated) {
@@ -146,32 +149,52 @@ function requireAgreedPrices(listing, startPrice, reservePrice) {
   }
 }
 
-export async function scheduleAuction(auctionId) {
+function validateSchedule(start, end, increment) {
+  const startTime = new Date(start);
+  const endTime = new Date(end);
+  if (!(startTime > new Date()) || !(endTime > startTime)) {
+    throw new AppError('Choose a future opening time and a later closing time', 400, 'INVALID_WINDOW');
+  }
+  const minIncrement = Number(increment);
+  if (!Number.isFinite(minIncrement) || minIncrement < 1 ||
+      Math.round(minIncrement * 100) / 100 !== minIncrement) {
+    throw new AppError('Use a bid increment of at least $1 with up to two decimals', 400, 'INVALID_INCREMENT');
+  }
+  return { startTime, endTime, minIncrement, originalEndTime: endTime };
+}
+
+export async function scheduleAuction(auctionId, changes = {}) {
   const auction = await Auction.findById(auctionId);
   if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
-  if (!canTransition(auction.state, 'SCHEDULED')) {
-    throw new AppError(`Cannot schedule from state ${auction.state}`, 400, 'INVALID_STATE');
+  const published = auction.state === 'SCHEDULED';
+  if ((!published && auction.state !== 'DRAFT') || (published && auction.startTime <= new Date()) ||
+      ((published || changes.version !== undefined) && changes.version !== auction.version)) {
+    throw new AppError('Auction changed or already started. Refresh the dashboard.', 409, 'INVALID_STATE');
   }
-
   const listing = await Listing.findById(auction.listingId).select('status terms');
-  if (listing?.status !== 'approved') throw new AppError('Listing approval required', 409, 'LISTING_NOT_APPROVED');
+  if (listing?.status !== (published ? 'in_auction' : 'approved')) {
+    throw new AppError('Listing unavailable for scheduling', 409, 'LISTING_NOT_APPROVED');
+  }
   requireAgreedPrices(listing, auction.startPrice, auction.reservePrice);
-  auction.state = 'SCHEDULED';
-  auction.originalEndTime = auction.endTime;
-  await auction.save();
-
-  await Listing.findByIdAndUpdate(auction.listingId, { status: 'in_auction' });
-  return auction;
+  const times = validateSchedule(changes.startTime ?? auction.startTime,
+    changes.endTime ?? auction.endTime, changes.minIncrement ?? auction.minIncrement);
+  const filter = { _id: auctionId, state: auction.state, version: auction.version };
+  if (published) filter.startTime = { $gt: new Date() };
+  const saved = await Auction.findOneAndUpdate(filter, {
+    $set: { ...times, state: 'SCHEDULED', syncPending: true }, $inc: { version: 1 },
+  }, { returnDocument: 'after' });
+  if (!saved) throw new AppError('Schedule changed. Reload and try again.', 409, 'STALE_SCHEDULE');
+  await syncAuction(saved);
+  if (published) emitToAuction(auctionId, 'auction:state', await getAuctionSnapshot(auctionId));
+  return saved;
 }
 
 export async function openAuction(auctionId) {
-  const auction = await Auction.findById(auctionId);
-  if (!auction) return null;
-  if (auction.state !== 'SCHEDULED') return auction;
-  if (new Date() < auction.startTime) return auction;
-
-  auction.state = 'LIVE';
-  await auction.save();
+  const now = new Date();
+  const auction = await Auction.findOneAndUpdate({
+    _id: auctionId, state: 'SCHEDULED', startTime: { $lte: now }, endTime: { $gt: now },
+  }, { $set: { state: 'LIVE' } }, { returnDocument: 'after' });
+  if (!auction) return Auction.findById(auctionId);
   emitToAuction(auctionId, 'auction:state', await getAuctionSnapshot(auctionId));
   return auction;
 }
@@ -180,7 +203,7 @@ export async function closeAuction(auctionId) {
   const auction = await Auction.findById(auctionId);
   if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
 
-  if (!['LIVE', 'EXTENDED'].includes(auction.state)) return auction;
+  if (!['SCHEDULED', 'LIVE', 'EXTENDED'].includes(auction.state)) return auction;
   if (new Date() < auction.endTime) return auction;
 
   const reserveMet = !auction.reservePrice || auction.currentBid >= auction.reservePrice;
@@ -189,50 +212,53 @@ export async function closeAuction(auctionId) {
   const closed = await Auction.findOneAndUpdate(
     {
       _id: auctionId,
-      state: { $in: ['LIVE', 'EXTENDED'] },
+      state: auction.state,
+      version: auction.version,
       endTime: { $lte: new Date() },
     },
     {
       $set: hasWinner
         ? {
-            state: 'PAYMENT_PENDING',
+            state: 'PAYMENT_PENDING', syncPending: true,
             winnerId: auction.currentBidderId,
             winningBid: auction.currentBid,
             reserveMet: true,
           }
-        : { state: 'UNSOLD' },
+        : { state: 'UNSOLD', syncPending: true },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
-  if (!closed) return auction;
-
-  if (hasWinner) {
-    await Listing.findByIdAndUpdate(closed.listingId, { status: 'sold' });
-    const order = await orderService.createOrderFromAuction(closed);
-
-    await notificationService.createNotification({
-      userId: closed.winnerId,
-      type: 'auction_won',
-      title: 'Congratulations! You won the auction',
-      message: `You won with a bid of $${closed.winningBid}. Please complete payment.`,
-      payload: { auctionId: closed._id, orderId: order._id },
-    });
-
-    emitToUser(closed.winnerId, 'notification:new', { type: 'auction_won', auctionId: closed._id });
-    emitToAuction(auctionId, 'auction:ended', {
-      sold: true,
-      winnerId: closed.winnerId,
-      finalPrice: closed.winningBid,
-      orderId: order._id,
-    });
-
-    return closed;
-  }
-
-  await Listing.findByIdAndUpdate(closed.listingId, { status: 'unsold' });
-  emitToAuction(auctionId, 'auction:ended', { sold: false, finalPrice: closed.currentBid });
+  if (!closed) return Auction.findById(auctionId);
+  await syncAuction(closed);
   return closed;
+}
+
+// The state transition and retry flag are written together. Repeating the
+// dependent writes after a restart must not create another invoice or alert.
+export async function syncAuction(auction) {
+  const auctionId = auction._id;
+  const listingId = auction.listingId;
+  if (auction.state === 'SCHEDULED' || BIDDABLE_STATES.includes(auction.state)) {
+    await Listing.updateOne({ _id: listingId, status: 'approved' }, { status: 'in_auction' });
+  } else if (auction.state === 'UNSOLD') {
+    await Listing.updateOne({ _id: listingId }, { status: 'unsold' });
+    emitToAuction(auctionId, 'auction:ended', { sold: false, finalPrice: auction.currentBid });
+  } else if (auction.winnerId) {
+    await Listing.updateOne({ _id: listingId }, { status: 'sold' });
+    const order = await orderService.createOrderFromAuction(auction);
+    await notificationService.notifyOnce({
+      userId: auction.winnerId, type: 'auction_won', title: 'You won the auction',
+      message: `Winning bid: $${auction.winningBid}. View your invoice in Orders.`,
+      payload: { auctionId, orderId: order._id },
+    });
+    emitToUser(auction.winnerId, 'notification:new', { type: 'auction_won', auctionId });
+    emitToAuction(auctionId, 'auction:ended', {
+      sold: true, winnerId: auction.winnerId, finalPrice: auction.winningBid, orderId: order._id,
+    });
+  }
+  await Auction.updateOne({ _id: auctionId, state: auction.state, version: auction.version },
+    { $unset: { syncPending: 1 } });
 }
 
 export async function createDraftAuction({
@@ -258,16 +284,17 @@ export async function createDraftAuction({
   const existing = await Auction.findOne({ listingId });
   if (existing) throw new AppError('Auction already exists for listing', 409, 'AUCTION_EXISTS');
 
+  const schedule = validateSchedule(startTime, endTime, minIncrement);
   return Auction.create({
     listingId,
     sellerId: listing.sellerId,
     startPrice,
     reservePrice,
-    minIncrement,
-    startTime,
-    endTime,
-    originalEndTime: endTime,
+    ...schedule,
     state: 'DRAFT',
+  }).catch(err => {
+    if (err.code === 11000) throw new AppError('Auction already exists for listing', 409, 'AUCTION_EXISTS');
+    throw err;
   });
 }
 

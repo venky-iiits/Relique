@@ -21,7 +21,7 @@ export function ListingDetailPage() {
       listingApi.getOne(id).then((d) => setListing(d.listing)).catch(console.error),
       provenanceApi.get(id).then((d) => setProvenance(d.record || { events: [] })).catch(() => {}),
       valuationApi.getByListing(id).then((d) => setValuation(d.valuation)).catch(() => {}),
-      auctionApi.getAll({ limit: 100 }).then((d) => {
+      auctionApi.getAll({ listingId: id }).then((d) => {
         const a = d.auctions?.find((au) => au.listingId?._id === id || au.listingId === id);
         setAuction(a || null);
       }).catch(() => {}),

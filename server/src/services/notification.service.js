@@ -25,3 +25,8 @@ export async function markAllAsRead(userId) {
 export async function getUnreadCount(userId) {
   return Notification.countDocuments({ userId, read: false });
 }
+
+export function notifyOnce(data) {
+  const eventKey = `${data.type}:${data.payload.auctionId}:${data.userId}`;
+  return Notification.updateOne({ eventKey }, { $setOnInsert: data }, { upsert: true });
+}

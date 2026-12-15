@@ -26,6 +26,7 @@ const auctionSchema = new mongoose.Schema(
     startTime: { type: Date, required: true },
     endTime: { type: Date, required: true },
     originalEndTime: Date,
+    syncPending: Boolean,
     version: { type: Number, default: 0 },
     reserveMet: { type: Boolean, default: false },
     // ADVANCED extension fields
@@ -46,7 +47,8 @@ auctionSchema.set('toJSON', { transform(_doc, data) {
 } });
 
 auctionSchema.index({ state: 1, endTime: 1 });
-auctionSchema.index({ startTime: 1 });
+auctionSchema.index({ state: 1, startTime: 1 });
+auctionSchema.index({ syncPending: 1 }, { sparse: true });
 
 
 auctionSchema.methods.getMinNextBid = function getMinNextBid() {

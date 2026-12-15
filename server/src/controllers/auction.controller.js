@@ -11,11 +11,12 @@ export const getAuction = asyncHandler(async (req, res) => {
 
 export const getAuctions = asyncHandler(async (req, res) => {
   const { state, page = 1, limit = 12 } = req.query;
-  const filter = {};
+  const filter = { state: { $ne: 'DRAFT' } };
+  if (req.query.listingId) filter.listingId = req.query.listingId;
   if (state === 'live') filter.state = { $in: ['LIVE', 'EXTENDED'] };
   else if (state === 'upcoming') filter.state = 'SCHEDULED';
   else if (state === 'ended') filter.state = { $in: ['ENDED', 'SOLD', 'UNSOLD', 'PAYMENT_PENDING', 'PAID', 'FULFILLMENT', 'COMPLETED'] };
-  else if (state) filter.state = state;
+  else if (state) filter.state = { $eq: String(state), $ne: 'DRAFT' };
 
   const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
   const [auctions, total] = await Promise.all([

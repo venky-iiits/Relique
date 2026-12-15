@@ -1,5 +1,6 @@
 import { body } from 'express-validator';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { Auction } from '../models/Auction.js';
 import { Listing } from '../models/Listing.js';
 import { User } from '../models/User.js';
 import { Valuation } from '../models/Valuation.js';
@@ -11,7 +12,7 @@ import * as notificationService from '../services/notification.service.js';
 export const getDashboard = asyncHandler(async (req, res) => {
   const [pendingListings, liveAuctions, pendingPayments, totalUsers, recentAudit] = await Promise.all([
     Listing.countDocuments({ status: { $in: ['submitted', 'pending_approval', 'expert_review', 'seller_review', 'negotiating'] } }),
-    (await import('../models/Auction.js')).Auction.countDocuments({ state: { $in: ['LIVE', 'EXTENDED'] } }),
+    Auction.countDocuments({ state: { $in: ['LIVE', 'EXTENDED'] } }),
     (await import('../models/Order.js')).Order.countDocuments({ status: 'pending_payment' }),
     User.countDocuments(),
     AuditLog.find().sort({ createdAt: -1 }).limit(10).populate('actorId', 'email profile'),
@@ -23,6 +24,8 @@ export const getDashboard = asyncHandler(async (req, res) => {
     recentAudit,
     applicants: await User.find({ role: { $in: ['buyer','seller'] }, isActive: true, 'sellerVerification.status': 'pending' }).select('email profile.firstName profile.lastName'),
     experts: await User.find({ role: 'expert', isActive: true }).select('email profile.firstName profile.lastName'),
+    schedule: await Auction.find({ state: { $in: ['DRAFT', 'SCHEDULED', 'LIVE', 'EXTENDED'] } })
+      .select('listingId startTime endTime state minIncrement version').populate('listingId', 'title').sort({ startTime: 1 }),
     approved: await Listing.find({ status: 'approved', 'terms.0.action': 'accept' }).select('title terms'),
     reviews: await Listing.find({ $or: [{ status: { $in: ['submitted','expert_review','pending_approval','seller_review','negotiating'] } }, { status: 'approved', 'terms.0': { $exists: false } }] }).select('title category status estimatedValue terms').sort({ updatedAt: 1 }),
   });
@@ -92,7 +95,7 @@ export const assignExpert = asyncHandler(async (req, res) => {
 });
 
 export const scheduleAuction = asyncHandler(async (req, res) => {
-  const auction = await auctionEngine.scheduleAuction(req.params.id);
+  const auction = await auctionEngine.scheduleAuction(req.params.id, req.body || {});
   res.json({ success: true, auction });
 });
 
@@ -119,7 +122,7 @@ export const getAuditLogs = asyncHandler(async (req, res) => {
 });
 
 export const createAuctionValidation = [
-  body('listingId').notEmpty(),
+  body('listingId').isMongoId(),
   body('startPrice').isFloat({ min: 0 }),
   body('minIncrement').isFloat({ min: 1 }),
   body('startTime').isISO8601(),

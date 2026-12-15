@@ -17,12 +17,13 @@ export function AuctionRoomPage() {
   const [bidAmount, setBidAmount] = useState('');
   const [serverNow, setServerNow] = useState(null);
   const [error, setError] = useState('');
-  const [ended, setEnded] = useState(null);
+  const [result, setResult] = useState(null);
   const [bidPulse, setBidPulse] = useState(false);
 
   const loadAuction = useCallback(async () => {
     const data = await auctionApi.getOne(id);
     setAuction(data.auction);
+    setResult(null);
     setBidHistory(data.bidHistory || []);
     setMinNextBid(data.minNextBid);
     setServerNow(data.serverNow);
@@ -34,6 +35,7 @@ export function AuctionRoomPage() {
   }, [loadAuction]);
 
   useEffect(() => {
+    if (!connected) return;
     const cleanup = joinAuction(id, {
       'auction:state': (data) => {
         setAuction(data.auction);
@@ -64,10 +66,21 @@ export function AuctionRoomPage() {
       'auction:countdown': (data) => {
         if (data.auctionId === id) setServerNow(data.serverNow);
       },
-      'auction:ended': (data) => setEnded(data),
+      'auction:ended': (data) => {
+        setResult(data);
+        loadAuction().catch(console.error);
+      },
     });
     return cleanup;
-  }, [id, joinAuction]);
+  }, [id, joinAuction, loadAuction, connected]);
+
+  useEffect(() => {
+    if (!auction || !['SCHEDULED', 'LIVE', 'EXTENDED'].includes(auction.state)) return;
+    const target = auction.state === 'SCHEDULED' ? auction.startTime : auction.endTime;
+    const delay = new Date(target) - new Date(serverNow || Date.now());
+    const timer = setTimeout(() => loadAuction().catch(console.error), Math.min(2147483647, Math.max(1200, delay + 1200)));
+    return () => clearTimeout(timer);
+  }, [auction, serverNow, loadAuction]);
 
   const handleBid = (e) => {
     e.preventDefault();
@@ -99,6 +112,11 @@ export function AuctionRoomPage() {
 
   const listing = auction.listingId;
   const isLive = ['LIVE', 'EXTENDED'].includes(auction.state);
+  const upcoming = auction.state === 'SCHEDULED';
+  const ended = result || (['UNSOLD', 'PAYMENT_PENDING', 'COMPLETED', 'PAID'].includes(auction.state) && {
+    sold: auction.state !== 'UNSOLD', winnerId: auction.winnerId?._id || auction.winnerId,
+    finalPrice: auction.winningBid ?? auction.currentBid,
+  });
   const canBid = isAuthenticated && hasRole('buyer', 'seller') && user?._id !== (auction?.sellerId?._id || auction?.sellerId) && isLive && !ended;
 
   return (
@@ -148,7 +166,7 @@ export function AuctionRoomPage() {
               
               {/* Timer */}
               <div className="rounded-3xl bg-ink text-white p-8 shadow-2xl">
-                <CountdownTimer endTime={auction.endTime} serverNow={serverNow} />
+                <CountdownTimer upcoming={upcoming} endTime={upcoming ? auction.startTime : auction.endTime} serverNow={serverNow} />
               </div>
 
               {/* Bidding Panel */}
@@ -178,19 +196,19 @@ export function AuctionRoomPage() {
                       <>
                         <h3 className="font-serif text-3xl mb-2">Sold!</h3>
                         <p className="font-medium text-lg">Final price: {formatCurrency(ended.finalPrice)}</p>
-                        {ended.orderId && user?._id === ended.winnerId && (
+                        {user?._id === ended.winnerId && (
                           <Link to="/orders" className="mt-4 block w-full rounded-full bg-green-700 py-3 text-sm font-bold tracking-wide text-white hover:bg-green-800 transition-all shadow-md">
-                            Complete Checkout
+                            {auction.state === 'COMPLETED' ? 'View invoice' : 'Complete checkout'}
                           </Link>
                         )}
-                        {ended.orderId && user?._id !== ended.winnerId && (
+                        {user?._id !== ended.winnerId && (
                           <p className="mt-4 text-sm font-medium">Won by another bidder.</p>
                         )}
                       </>
                     ) : (
                       <>
                         <h3 className="font-serif text-2xl mb-2">Unsold</h3>
-                        <p>The reserve price was not met.</p>
+                        <p>{auction.bidCount ? 'The reserve price was not met.' : 'No bids were placed.'}</p>
                       </>
                     )}
                   </div>

@@ -3,30 +3,35 @@ import { Auction } from '../models/Auction.js';
 import * as auctionEngine from '../services/auctionEngine.service.js';
 import * as notificationService from '../services/notification.service.js';
 
-export function startAuctionJobs() {
-  // Every minute: open scheduled auctions and close expired ones
-  cron.schedule('* * * * *', async () => {
+export async function runAuctionCycle() {
+  const now = new Date();
+  const due = await Auction.find({ $or: [
+    { syncPending: true },
+    { state: 'SCHEDULED', startTime: { $lte: now } },
+    { state: { $in: ['LIVE', 'EXTENDED'] }, endTime: { $lte: now } },
+  ] });
+  for (const auction of due) {
     try {
-      const now = new Date();
-
-      const toOpen = await Auction.find({ state: 'SCHEDULED', startTime: { $lte: now } });
-      for (const auction of toOpen) {
-        await auctionEngine.openAuction(auction._id);
-        console.log(`Auction ${auction._id} opened`);
-      }
-
-      const toClose = await Auction.find({
-        state: { $in: ['LIVE', 'EXTENDED'] },
-        endTime: { $lte: now },
-      });
-      for (const auction of toClose) {
-        await auctionEngine.closeAuction(auction._id);
-        console.log(`Auction ${auction._id} closed`);
-      }
+      if (auction.syncPending) await auctionEngine.syncAuction(auction);
+      if (auction.endTime <= now) await auctionEngine.closeAuction(auction.id);
+      else if (auction.state === 'SCHEDULED' && auction.startTime <= now) await auctionEngine.openAuction(auction.id);
     } catch (err) {
-      console.error('Auction job error:', err.message);
+      console.error('Auction transition failed', auction.id, err.message);
     }
-  });
+  }
+}
+
+export function startAuctionJobs() {
+  let running = false;
+  async function tick() {
+    if (running) return;
+    running = true;
+    try { await runAuctionCycle(); }
+    catch (err) { console.error('Auction job error:', err.message); }
+    finally { running = false; }
+  }
+  tick();
+  cron.schedule('* * * * * *', tick);
 
   // Every 5 minutes: ending soon notifications
   cron.schedule('*/5 * * * *', async () => {
@@ -39,9 +44,9 @@ export function startAuctionJobs() {
 
       for (const auction of endingSoon) {
         const { Watchlist } = await import('../models/Watchlist.js');
-        const watchlists = await Watchlist.find({ auctionIds: auction._id });
+        const watchlists = await Watchlist.find({ $or: [{ auctionIds: auction._id }, { listingIds: auction.listingId?._id }] });
         for (const wl of watchlists) {
-          await notificationService.createNotification({
+          await notificationService.notifyOnce({
             userId: wl.userId,
             type: 'auction_ending',
             title: 'Auction ending soon',

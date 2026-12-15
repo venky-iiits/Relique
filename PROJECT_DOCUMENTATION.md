@@ -319,17 +319,18 @@ Defined in `server/src/utils/auctionStates.js`.
 stateDiagram-v2
     direction LR
     DRAFT --> SCHEDULED: Admin schedules
-    SCHEDULED --> LIVE: Cron (startTime reached)
-    LIVE --> EXTENDED: Anti-sniping (stub)
-    LIVE --> ENDED: Cron (endTime reached)
-    EXTENDED --> ENDED: Cron (endTime reached)
-    ENDED --> SOLD: Reserve met + winning bid
-    ENDED --> UNSOLD: No bid / reserve not met
-    SOLD --> PAYMENT_PENDING: Order created
-    PAYMENT_PENDING --> PAID: Payment confirmed
-    PAID --> FULFILLMENT: Seller ships
-    FULFILLMENT --> COMPLETED: Buyer confirms delivery
+    SCHEDULED --> LIVE: Opening time reached
+    SCHEDULED --> UNSOLD: Window missed during downtime
+    LIVE --> PAYMENT_PENDING: Winning bid meets reserve
+    LIVE --> UNSOLD: No qualifying bid
+    EXTENDED --> PAYMENT_PENDING: Winning bid meets reserve
+    EXTENDED --> UNSOLD: No qualifying bid
+    PAYMENT_PENDING --> COMPLETED: Payment confirmed
 ```
+
+The admin dashboard converts local dates to UTC. The opening must be in the future and closing must follow opening. The minimum increment is USD 1 with up to two decimal places. A saved draft stays private until published. The schedule endpoint accepts updated times and increments with the current auction version. Stale edits and edits after opening are rejected. Seller-approved prices remain fixed.
+
+The worker checks at startup and once per second. A conditional database update claims each transition. A pending sync flag allows recovery after an interruption. Invoice creation uses the auction ID and winner alerts use a unique event key to avoid duplicates on retries.
 
 ### State Reference
 
@@ -339,15 +340,11 @@ stateDiagram-v2
 | `SCHEDULED` | Visible, waiting for startTime | ✗ |
 | `LIVE` | Accepting bids | ✓ |
 | `EXTENDED` | Anti-sniping extension (stub) | ✓ |
-| `ENDED` | Transient — immediately resolves to SOLD/UNSOLD | ✗ |
-| `SOLD` | Transient — moves to PAYMENT_PENDING | ✗ |
 | `UNSOLD` | Terminal — reserve not met or no bids | ✗ |
 | `PAYMENT_PENDING` | Order created, awaiting payment | ✗ |
-| `PAID` | Payment received | ✗ |
-| `FULFILLMENT` | Item shipped | ✗ |
-| `COMPLETED` | Delivery confirmed | ✗ |
+| `COMPLETED` | Payment confirmed | ✗ |
 
-**Why explicit state machine:** Auction lifecycle spans minutes (bidding) to days (payment/shipping). Named states make cron jobs, UI labels, and authorization checks unambiguous. `VALID_TRANSITIONS` prevents illegal jumps (e.g., DRAFT → LIVE without scheduling).
+Older state names remain readable for historical records. New auctions finish at UNSOLD or COMPLETED.
 
 ---
 
@@ -687,7 +684,7 @@ erDiagram
 | PATCH | `/listings/:id/reject` | Reject with reason |
 | PATCH | `/listings/:id/assign-expert` | Assign expert (`body.expertId`) |
 | POST | `/auctions` | Create draft auction |
-| PATCH | `/auctions/:id/schedule` | DRAFT → SCHEDULED |
+| PATCH | `/auctions/:id/schedule` | Publish a draft or revise a future schedule |
 | PATCH | `/users/:id/verify-seller` | Verify seller account |
 
 ### 18.6 Valuations — `/valuations`
@@ -1432,7 +1429,7 @@ docker-compose.yml
 | Single currency (USD) | No multi-currency | Hardcoded in models |
 | Cloudinary fallback | Placeholder images when unconfigured | Set Cloudinary env vars |
 | Stripe required for prod payments | mock-pay dev only | Configure Stripe test/live keys |
-| Cron granularity (1 min) | Auctions open/close up to 1 min late | Acceptable for MVP |
+| Scheduler interval | State changes may lag during load | Bid validation independently enforces both timestamps |
 | Ending-soon job (5 min) | Notification may fire 0–5 min early | Cron interval trade-off |
 | No rate limiting | API vulnerable to abuse | Add express-rate-limit |
 | No bid retraction | Bids are final | By design (auction integrity) |
@@ -1587,7 +1584,7 @@ A: Client clocks can drift or be manipulated. Broadcasting `serverNow` and `ends
 ### Auction Logic
 
 **Q: Explain the auction state machine.**  
-A: Eleven states from DRAFT through COMPLETED. Key transitions: admin schedules (DRAFT→SCHEDULED), cron opens (SCHEDULED→LIVE), cron closes (LIVE→ENDED→SOLD/UNSOLD), payment flow (PAYMENT_PENDING→PAID→FULFILLMENT→COMPLETED). `VALID_TRANSITIONS` enforces legal moves.
+Admins publish drafts as scheduled auctions. The worker opens bidding, then closes each auction as unsold or awaiting payment. Payment completes the order.
 
 **Q: How does reserve price work?**  
 A: Bidding proceeds regardless of reserve. At close, if `currentBid >= reservePrice` (or no reserve set), the item sells. Otherwise it goes UNSOLD. `reserveMet` flag updates live as bids come in for UI display.
