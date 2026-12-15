@@ -186,6 +186,15 @@ export function AuctionRoomPage() {
                 <CountdownTimer upcoming={upcoming} endTime={upcoming ? auction.startTime : auction.endTime} serverNow={serverNow} />
               </div>
 
+              {(upcoming || isLive) && auction.advancedFeatures?.antiSnipingEnabled && (
+                <div role="status" className="rounded-xl border border-gold/30 bg-gold/5 p-4 text-sm">
+                  {auction.extensionCount > 0 && <p className="mb-1 font-semibold">
+                    Extended {auction.extensionCount}× · Closes at {new Date(auction.endTime).toLocaleTimeString()}
+                  </p>}
+                  Each bid in the final {auction.advancedFeatures.antiSnipingExtensionMinutes} minutes resets the clock to {auction.advancedFeatures.antiSnipingExtensionMinutes} minutes.
+                </div>
+              )}
+
               {/* Bidding Panel */}
               <div className={`rounded-3xl p-8 border shadow-xl transition-colors duration-500 ${isLive ? 'bg-white border-gold/30' : 'bg-[#f4f3f0] border-ink/5'}`}>
                 

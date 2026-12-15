@@ -71,6 +71,34 @@ describe('Auction Engine', () => {
     auctionId: auction.id, bidderId: user.id, amount, requestId,
   });
 
+  test('late bids reset the window, retries and rejected bids do not, closing uses the revised deadline', async () => {
+    const original = new Date(Date.now() + 30000);
+    await Auction.updateOne({ _id: auction.id }, { endTime: original, originalEndTime: original });
+    const first = await bid(buyer, 500, 'late');
+    expect(first.auction.state).toBe('EXTENDED');
+    expect(first.auction.endTime.getTime() - first.bid.placedAt.getTime()).toBe(120000);
+    await bid(buyer, 500, 'late');
+    await expect(bid(buyer2, 505)).rejects.toMatchObject({ code: 'BID_TOO_LOW' });
+    const second = await bid(buyer2, 510);
+    expect(second.auction.extensionCount).toBe(2);
+    expect(second.auction.originalEndTime).toEqual(original);
+    expect(second.auction.endTime.getTime() - second.bid.placedAt.getTime()).toBe(120000);
+    expect((await auctionEngine.closeAuction(auction.id)).state).toBe('EXTENDED');
+    await Auction.updateOne({ _id: auction.id }, { endTime: new Date(Date.now() - 10) });
+    await expect(bid(buyer, 520)).rejects.toMatchObject({ code: 'AUCTION_ENDED' });
+    await runAuctionCycle();
+    expect((await Order.findOne()).amount).toBe(510);
+  });
+
+  test('early bids and fixed deadlines keep their original closing times', async () => {
+    expect((await bid(buyer, 100)).auction.endTime).toEqual(auction.endTime);
+    const endTime = new Date(Date.now() + 30000);
+    await Auction.updateOne({ _id: auction.id }, { endTime, 'advancedFeatures.antiSnipingEnabled': false });
+    const late = await bid(buyer2, 110);
+    expect(late.auction.endTime).toEqual(endTime);
+    expect(late.auction.state).toBe('LIVE');
+  });
+
   test('simultaneous equal bids produce one accepted bid and one leader', async () => {
     const results = await Promise.allSettled([bid(buyer, 100), bid(buyer2, 100)]);
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);

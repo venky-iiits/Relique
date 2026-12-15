@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Anti-sniping is enabled by default for new auctions. Admins can disable it before opening. Each accepted late bid restores two minutes and preserves the original closing time.
+
 - Concurrent bids use version-checked writes, cent-based minimum increments and a recoverable bid record. The current leader cannot raise their own manual bid.
 - Socket and HTTP requests share a bid reference. A lost acknowledgement can be retried without duplicating a bid or alert.
 - Tests cover equal-price races, 12 simultaneous bidders, retry conflicts, interrupted writes and a live Socket.IO client. Two isolated Chrome sessions verified the leading bidder, outbid feedback, reload and a deliberately dropped acknowledgement.
@@ -83,7 +85,7 @@
 ## ADVANCED Features (Designed, Not Implemented)
 
 - [ ] Automatic/proxy bidding — schema stub in `Bid.proxyMaxAmount`
-- [ ] Anti-sniping auction extensions — schema stub in `Auction.advancedFeatures`
+- [x] Anti-sniping auction extensions
 - [ ] Live auction rooms — schema stub `liveRoomEnabled`
 - [ ] Auctioneer controls
 - [ ] Artist profiles — `ArtistProfile` model stub

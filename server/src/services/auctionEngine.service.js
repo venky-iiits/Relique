@@ -137,6 +137,9 @@ export async function placeBid({ auctionId, bidderId, amount, requestId }) {
     validateBidRequest(auction, bidderId, amount);
     const version = Math.max(auction.version, auction.bidCount) + 1;
     const placedAt = new Date();
+    const windowMs = auction.advancedFeatures.antiSnipingExtensionMinutes * 60000;
+    const deadline = new Date(placedAt.getTime() + windowMs);
+    const extend = auction.advancedFeatures.antiSnipingEnabled && deadline > auction.endTime;
     const updated = await Auction.findOneAndUpdate({
       _id: auctionId, version: auction.version, pendingBid: { $exists: false },
       state: { $in: BIDDABLE_STATES },
@@ -144,11 +147,13 @@ export async function placeBid({ auctionId, bidderId, amount, requestId }) {
     }, {
       $set: {
         currentBid: amount, currentBidderId: bidderId, version,
+        ...(extend && { state: 'EXTENDED', endTime: deadline,
+          originalEndTime: auction.originalEndTime || auction.endTime }),
         reserveMet: !auction.reservePrice || amount >= auction.reservePrice,
         pendingBid: { bidderId, amount, requestId, placedAt, auctionVersion: version,
           previousBidderId: auction.currentBidderId },
       },
-      $inc: { bidCount: 1 },
+      $inc: { bidCount: 1, ...(extend && { extensionCount: 1 }) },
     }, { returnDocument: 'after' });
     if (!updated) continue;
     const bidId = updated.pendingBid._id;
@@ -198,6 +203,10 @@ export async function scheduleAuction(auctionId, changes = {}) {
   requireAgreedPrices(listing, auction.startPrice, auction.reservePrice);
   const times = validateSchedule(changes.startTime ?? auction.startTime,
     changes.endTime ?? auction.endTime, changes.minIncrement ?? auction.minIncrement);
+  if (changes.antiSnipingEnabled !== undefined) {
+    if (typeof changes.antiSnipingEnabled !== 'boolean') throw new AppError('Invalid extension setting', 400, 'INVALID_SETTING');
+    times['advancedFeatures.antiSnipingEnabled'] = changes.antiSnipingEnabled;
+  }
   const filter = { _id: auctionId, state: auction.state, version: auction.version };
   if (published) filter.startTime = { $gt: new Date() };
   const saved = await Auction.findOneAndUpdate(filter, {
@@ -235,7 +244,7 @@ export async function closeAuction(auctionId) {
       _id: auctionId,
       state: auction.state,
       version: auction.version,
-      endTime: { $lte: new Date() },
+      $expr: { $lte: ['$endTime', '$$NOW'] },
     },
     {
       $set: hasWinner
@@ -286,6 +295,7 @@ export async function createDraftAuction({
   listingId,
   requesterId,
   isAdmin = false,
+  antiSnipingEnabled = true,
   startPrice,
   reservePrice,
   minIncrement,
@@ -312,6 +322,7 @@ export async function createDraftAuction({
     startPrice,
     reservePrice,
     ...schedule,
+    advancedFeatures: { antiSnipingEnabled },
     state: 'DRAFT',
   }).catch(err => {
     if (err.code === 11000) throw new AppError('Auction already exists for listing', 409, 'AUCTION_EXISTS');

@@ -25,7 +25,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
     applicants: await User.find({ role: { $in: ['buyer','seller'] }, isActive: true, 'sellerVerification.status': 'pending' }).select('email profile.firstName profile.lastName'),
     experts: await User.find({ role: 'expert', isActive: true }).select('email profile.firstName profile.lastName'),
     schedule: await Auction.find({ state: { $in: ['DRAFT', 'SCHEDULED', 'LIVE', 'EXTENDED'] } })
-      .select('listingId startTime endTime state minIncrement version').populate('listingId', 'title').sort({ startTime: 1 }),
+      .select('listingId startTime endTime state minIncrement version advancedFeatures extensionCount').populate('listingId', 'title').sort({ startTime: 1 }),
     approved: await Listing.find({ status: 'approved', 'terms.0.action': 'accept' }).select('title terms'),
     reviews: await Listing.find({ $or: [{ status: { $in: ['submitted','expert_review','pending_approval','seller_review','negotiating'] } }, { status: 'approved', 'terms.0': { $exists: false } }] }).select('title category status estimatedValue terms').sort({ updatedAt: 1 }),
   });
@@ -123,6 +123,7 @@ export const getAuditLogs = asyncHandler(async (req, res) => {
 
 export const createAuctionValidation = [
   body('listingId').isMongoId(),
+  body('antiSnipingEnabled').optional().isBoolean({ strict: true }),
   body('startPrice').isFloat({ min: 0 }),
   body('minIncrement').isFloat({ min: 1 }),
   body('startTime').isISO8601(),

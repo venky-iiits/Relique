@@ -26,6 +26,7 @@ const auctionSchema = new mongoose.Schema(
     startTime: { type: Date, required: true },
     endTime: { type: Date, required: true },
     originalEndTime: Date,
+    extensionCount: { type: Number, default: 0 },
     syncPending: Boolean,
     // One durable event per auction, cleared only after history and alerts are persisted.
     pendingBid: {
@@ -43,7 +44,7 @@ const auctionSchema = new mongoose.Schema(
     reserveMet: { type: Boolean, default: false },
     // ADVANCED extension fields
     advancedFeatures: {
-      antiSnipingEnabled: { type: Boolean, default: false },
+      antiSnipingEnabled: { type: Boolean, default: true },
       antiSnipingExtensionMinutes: { type: Number, default: 2 },
       proxyBiddingEnabled: { type: Boolean, default: false },
       liveRoomEnabled: { type: Boolean, default: false },

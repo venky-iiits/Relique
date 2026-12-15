@@ -21,6 +21,10 @@ function ScheduleFields({ auction }) {
       <label>Bid increment (USD)
         <input name="minIncrement" required type="number" min="1" step="0.01" defaultValue={auction?.minIncrement ?? 10} className="mt-1 block w-full rounded border p-2" />
       </label>
+      <label className="flex items-center gap-2 sm:col-span-3">
+        <input type="checkbox" name="antiSnipingEnabled" defaultChecked={auction?.advancedFeatures?.antiSnipingEnabled ?? true} />
+        Reset the clock to 2 minutes for bids in the final 2 minutes
+      </label>
     </div>
   );
 }
@@ -43,7 +47,7 @@ export function AuctionSchedule({ approved, schedule, reload }) {
       setMessage('Choose a future opening time and a later closing time.');
       return;
     }
-    const values = { startTime: start.toISOString(), endTime: end.toISOString(), minIncrement: Number(data.get('minIncrement')) };
+    const values = { antiSnipingEnabled: data.has('antiSnipingEnabled'), startTime: start.toISOString(), endTime: end.toISOString(), minIncrement: Number(data.get('minIncrement')) };
     const draftOnly = event.nativeEvent.submitter?.value === 'draft';
     setBusy(true);
     setMessage('');

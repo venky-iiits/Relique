@@ -194,7 +194,6 @@ All 28 features above are production-ready in the codebase.
 | Feature | Stub Location | Notes |
 |---------|---------------|-------|
 | Automatic / proxy bidding | `Bid.proxyMaxAmount`, `Auction.advancedFeatures.proxyBiddingEnabled` | Max bid stored; engine not wired |
-| Anti-sniping extensions | `Auction.advancedFeatures.antiSnipingEnabled` | `EXTENDED` state exists; extension logic not implemented |
 | Live auction rooms | `Auction.advancedFeatures.liveRoomEnabled` | Video/streaming not built |
 | Auctioneer controls | — | No UI or API |
 | Artist profiles | `server/src/models/ArtistProfile.js` | Model only |
@@ -321,6 +320,7 @@ stateDiagram-v2
     DRAFT --> SCHEDULED: Admin schedules
     SCHEDULED --> LIVE: Opening time reached
     SCHEDULED --> UNSOLD: Window missed during downtime
+    LIVE --> EXTENDED: Accepted bid in the final two minutes
     LIVE --> PAYMENT_PENDING: Winning bid meets reserve
     LIVE --> UNSOLD: No qualifying bid
     EXTENDED --> PAYMENT_PENDING: Winning bid meets reserve
@@ -329,6 +329,8 @@ stateDiagram-v2
 ```
 
 The admin dashboard converts local dates to UTC. The opening must be in the future and closing must follow opening. The minimum increment is USD 1 with up to two decimal places. A saved draft stays private until published. The schedule endpoint accepts updated times and increments with the current auction version. Stale edits and edits after opening are rejected. Seller-approved prices remain fixed.
+
+New auctions default to a rolling two-minute window. Admins may disable it before opening. An accepted bid inside the window commits the revised deadline, extension count and price together. Replays and rejected bids leave the clock alone.
 
 The worker checks at startup and once per second. A conditional database update claims each transition. A pending sync flag allows recovery after an interruption. Invoice creation uses the auction ID and winner alerts use a unique event key to avoid duplicates on retries.
 
@@ -339,7 +341,7 @@ The worker checks at startup and once per second. A conditional database update 
 | `DRAFT` | Created by admin, not yet scheduled | ✗ |
 | `SCHEDULED` | Visible, waiting for startTime | ✗ |
 | `LIVE` | Accepting bids | ✓ |
-| `EXTENDED` | Anti-sniping extension (stub) | ✓ |
+| `EXTENDED` | Rolling two-minute extension | ✓ |
 | `UNSOLD` | Terminal — reserve not met or no bids | ✗ |
 | `PAYMENT_PENDING` | Order created, awaiting payment | ✗ |
 | `COMPLETED` | Payment confirmed | ✗ |
@@ -1417,7 +1419,6 @@ docker-compose.yml
 | Limitation | Impact | Workaround |
 |------------|--------|------------|
 | No proxy bidding | Users must manually re-bid | Schema stub ready |
-| No anti-sniping | Last-second bids don't extend time | `EXTENDED` state exists but unused |
 | In-app notifications only | No email/SMS alerts | Poll `/notifications` |
 | Single currency (USD) | No multi-currency | Hardcoded in models |
 | Cloudinary fallback | Placeholder images when unconfigured | Set Cloudinary env vars |
@@ -1437,7 +1438,6 @@ docker-compose.yml
 ### Near-Term (Advanced Stubs → Implementation)
 
 1. **Proxy bidding** — Wire `Bid.proxyMaxAmount` into `placeBid()` auto-increment logic
-2. **Anti-sniping** — On bid within N minutes of end, extend `endTime`, transition to `EXTENDED`
 3. **Reviews** — Post-delivery rating flow using `Review` model
 4. **Email notifications** — SendGrid/SES on key notification types
 5. **Rate limiting** — Protect auth and bid endpoints
