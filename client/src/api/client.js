@@ -122,10 +122,10 @@ export const adminApi = {
   createAuction: (data) => api.post('/admin/auctions', data),
   verifySeller: (id, decision, reason) => api.patch(`/admin/users/${id}/verify-seller`, { decision, reason }),
   auditLogs: () => api.get('/admin/audit-logs'),
-  approveValuation: (id, notes) => api.patch(`/admin/valuations/${id}/approve`, { notes }),
 };
 
 export const valuationApi = {
+  respond: (id, data) => api.post(`/valuations/listing/${id}/terms`, data),
   getAssignments: () => api.get('/valuations/assignments'),
   submit: (data) => api.post('/valuations', data),
   getByListing: (listingId) => api.get(`/valuations/listing/${listingId}`),

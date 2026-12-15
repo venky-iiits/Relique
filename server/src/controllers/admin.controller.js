@@ -10,7 +10,7 @@ import * as notificationService from '../services/notification.service.js';
 
 export const getDashboard = asyncHandler(async (req, res) => {
   const [pendingListings, liveAuctions, pendingPayments, totalUsers, recentAudit] = await Promise.all([
-    Listing.countDocuments({ status: { $in: ['submitted', 'pending_approval', 'expert_review'] } }),
+    Listing.countDocuments({ status: { $in: ['submitted', 'pending_approval', 'expert_review', 'seller_review', 'negotiating'] } }),
     (await import('../models/Auction.js')).Auction.countDocuments({ state: { $in: ['LIVE', 'EXTENDED'] } }),
     (await import('../models/Order.js')).Order.countDocuments({ status: 'pending_payment' }),
     User.countDocuments(),
@@ -23,18 +23,21 @@ export const getDashboard = asyncHandler(async (req, res) => {
     recentAudit,
     applicants: await User.find({ role: { $in: ['buyer','seller'] }, isActive: true, 'sellerVerification.status': 'pending' }).select('email profile.firstName profile.lastName'),
     experts: await User.find({ role: 'expert', isActive: true }).select('email profile.firstName profile.lastName'),
-    reviews: await Listing.find({ status: { $in: ['submitted','expert_review','pending_approval'] } }).select('title category status assignedExpertId').sort({ updatedAt: 1 }),
+    approved: await Listing.find({ status: 'approved', 'terms.0.action': 'accept' }).select('title terms'),
+    reviews: await Listing.find({ $or: [{ status: { $in: ['submitted','expert_review','pending_approval','seller_review','negotiating'] } }, { status: 'approved', 'terms.0': { $exists: false } }] }).select('title category status estimatedValue terms').sort({ updatedAt: 1 }),
   });
 });
 
 export const approveListing = asyncHandler(async (req, res) => {
   const listing = await Listing.findOneAndUpdate(
-    { _id: req.params.id, status: 'pending_approval' },
+    { _id: req.params.id, status: 'pending_approval', 'terms.0.action': 'accept' },
     { status: 'approved' },
     { new: true }
   );
   if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
 
+  const accepted = await Listing.findById(listing.id).select('terms');
+  await Valuation.updateOne({ _id: accepted.terms[0].valuationId }, { status: 'approved' });
   await notificationService.createNotification({
     userId: listing.sellerId,
     type: 'listing_approved',
@@ -71,7 +74,7 @@ export const assignExpert = asyncHandler(async (req, res) => {
   if (!expert) throw new AppError('Expert not found', 404, 'NOT_FOUND');
 
   const listing = await Listing.findOneAndUpdate(
-    { _id: req.params.id, status: 'submitted' },
+    { _id: req.params.id, $or: [{ status: 'submitted' }, { status: { $in: ['pending_approval','approved'] }, 'terms.0': { $exists: false } }] },
     { assignedExpertId: expertId, status: 'expert_review' },
     { new: true }
   );
@@ -113,22 +116,6 @@ export const getAuditLogs = asyncHandler(async (req, res) => {
     .limit(100)
     .populate('actorId', 'email profile');
   res.json({ success: true, logs });
-});
-
-export const approveValuation = asyncHandler(async (req, res) => {
-  const valuation = await Valuation.findByIdAndUpdate(
-    req.params.id,
-    { status: 'approved', adminNotes: req.body.notes },
-    { new: true }
-  );
-  if (!valuation) throw new AppError('Valuation not found', 404, 'NOT_FOUND');
-
-  await Listing.findByIdAndUpdate(valuation.listingId, {
-    status: 'pending_approval',
-    estimatedValue: { low: valuation.estimatedLow, high: valuation.estimatedHigh },
-  });
-
-  res.json({ success: true, valuation });
 });
 
 export const createAuctionValidation = [

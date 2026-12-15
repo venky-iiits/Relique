@@ -1,13 +1,30 @@
+import { ValuationTerms } from '../components/ValuationTerms';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { listingApi } from '../api/client';
+import { listingApi, valuationApi } from '../api/client';
 import { formatDate } from '../utils/formatters';
 
 export function SellerDashboardPage() {
   const [listings, setListings] = useState([]);
 
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function respond(id, data) {
+    setBusy(true);
+    try {
+      const result = await valuationApi.respond(id, data);
+      setListings((await listingApi.getMine()).listings);
+      setMessage(result.status === 'withdrawn' ? 'Listing withdrawn.' : 'Response saved.');
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
-    listingApi.getMine().then((d) => setListings(d.listings)).catch(console.error);
+    listingApi.getMine().then((d) => setListings(d.listings)).catch(err => setMessage(err.message));
   }, []);
 
   const statusColor = (status) => {
@@ -33,7 +50,14 @@ export function SellerDashboardPage() {
         </Link>
       </div>
 
-      <div className="mt-8 overflow-hidden rounded-lg border border-ink/10 bg-white">
+      {message && <p role="status" className="mt-5">{message}</p>}
+      {listings.filter(l => ['seller_review','negotiating','pending_approval'].includes(l.status) && l.terms?.length).map(l => (
+        <section key={l._id} className="mt-6 rounded-lg border border-ink/10 bg-white p-5">
+          <h2 className="mb-3 font-serif text-xl">{l.title}</h2>
+          <ValuationTerms listing={l} busy={busy} respond={respond} />
+        </section>
+      ))}
+      <div className="mt-8 overflow-x-auto rounded-lg border border-ink/10 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-ink/10 bg-ink/5">
             <tr>

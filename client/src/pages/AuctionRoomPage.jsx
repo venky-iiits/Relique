@@ -163,7 +163,7 @@ export function AuctionRoomPage() {
                     {auction.bidCount} bids placed
                   </p>
                   
-                  {auction.reservePrice > 0 && (
+                  {auction.hasReserve && (
                     <div className="mt-6 flex justify-center">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider px-3 py-1 rounded-full ${auction.reserveMet ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
                         {auction.reserveMet ? '✓ Reserve Met' : '⚠ Reserve Not Met'}

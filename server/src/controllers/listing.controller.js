@@ -66,7 +66,7 @@ export const getListings = asyncHandler(async (req, res) => {
 });
 
 export const getMyListings = asyncHandler(async (req, res) => {
-  const listings = await Listing.find({ sellerId: req.user._id }).sort({ createdAt: -1 });
+  const listings = await Listing.find({ sellerId: req.user._id }).select('+terms').sort({ createdAt: -1 });
   res.json({ success: true, listings });
 });
 

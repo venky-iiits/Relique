@@ -39,6 +39,12 @@ const auctionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+auctionSchema.set('toJSON', { transform(_doc, data) {
+  data.hasReserve = data.reservePrice > 0;
+  delete data.reservePrice;
+  return data;
+} });
+
 auctionSchema.index({ state: 1, endTime: 1 });
 auctionSchema.index({ startTime: 1 });
 

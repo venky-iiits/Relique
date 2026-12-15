@@ -17,6 +17,5 @@ router.patch('/listings/:id/assign-expert', auditLog('listing.assignExpert', 'Li
 router.post('/auctions', adminController.createAuctionValidation, validate, adminController.createAuction);
 router.patch('/auctions/:id/schedule', auditLog('auction.schedule', 'Auction'), adminController.scheduleAuction);
 router.patch('/users/:id/verify-seller', auditLog('user.verifySeller', 'User'), adminController.verifySeller);
-router.patch('/valuations/:id/approve', auditLog('valuation.approve', 'Valuation'), adminController.approveValuation);
 
 export default router;

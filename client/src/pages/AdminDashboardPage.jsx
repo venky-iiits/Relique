@@ -1,6 +1,7 @@
+import { ValuationTerms } from '../components/ValuationTerms';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { adminApi } from '../api/client';
+import { adminApi, valuationApi } from '../api/client';
 import { formatDate, formatDateTime } from '../utils/formatters';
 
 export function AdminDashboardPage() {
@@ -15,6 +16,7 @@ export function AdminDashboardPage() {
     startTime: '',
     endTime: '',
   });
+  const [approved, setApproved] = useState([]);
   const [experts, setExperts] = useState([]);
   const [applicants, setApplicants] = useState([]);
   const [message, setMessage] = useState('');
@@ -22,6 +24,7 @@ export function AdminDashboardPage() {
 
   async function reload() {
     const data = await adminApi.dashboard();
+    setApproved(data.approved);
     setStats(data.stats);
     setAuditLogs(data.recentAudit);
     setPendingListings(data.reviews);
@@ -51,14 +54,16 @@ export function AdminDashboardPage() {
 
   const createAuction = async (e) => {
     e.preventDefault();
-    const auction = await adminApi.createAuction({
-      ...auctionForm,
-      startPrice: parseFloat(auctionForm.startPrice),
-      reservePrice: parseFloat(auctionForm.reservePrice) || undefined,
-      minIncrement: parseFloat(auctionForm.minIncrement),
-    });
-    await adminApi.scheduleAuction(auction.auction._id);
-    setMessage('Auction created and scheduled');
+    await review(async () => {
+      const auction = await adminApi.createAuction({
+        ...auctionForm,
+        startPrice: parseFloat(auctionForm.startPrice),
+        reservePrice: parseFloat(auctionForm.reservePrice) || undefined,
+        minIncrement: parseFloat(auctionForm.minIncrement),
+      });
+      await adminApi.scheduleAuction(auction.auction._id);
+      setAuctionForm({ ...auctionForm, listingId: '' });
+    }, 'Auction created and scheduled');
   };
 
   return (
@@ -100,10 +105,10 @@ export function AdminDashboardPage() {
             <div key={l._id} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-ink/10 bg-white p-4">
               <div>
                 <p className="font-medium">{l.title}</p>
-                <p className="text-sm capitalize text-muted">{l.category} · {l.status}</p>
+                <p className="text-sm capitalize text-muted">{l.category} · {l.status.replace(/_/g, ' ')}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {l.status === 'submitted' && (
+                {(l.status === 'submitted' || (['approved','pending_approval'].includes(l.status) && !l.terms?.length)) && (
                   <form className="flex flex-wrap gap-2" onSubmit={event => {
                     event.preventDefault();
                     const id = event.currentTarget.elements.expert.value;
@@ -116,10 +121,12 @@ export function AdminDashboardPage() {
                     <button disabled={busy || !experts.length} className="rounded bg-ink px-3 py-1 text-sm text-white">Assign expert</button>
                   </form>
                 )}
-                {l.status === 'pending_approval' && <button disabled={busy} onClick={() => review(() => adminApi.approveListing(l._id), 'Listing approved')} className="rounded bg-green-600 px-3 py-1 text-sm text-white">Approve</button>}
-                {l.status !== 'expert_review' && <button disabled={busy} onClick={() => reject(l._id)} className="rounded border px-3 py-1 text-sm text-red-700">Reject</button>}
+                {l.status === 'pending_approval' && l.terms?.[0]?.action === 'accept' && <button disabled={busy} onClick={() => review(() => adminApi.approveListing(l._id), 'Listing approved')} className="rounded bg-green-600 px-3 py-1 text-sm text-white">Approve</button>}
+                {['submitted','pending_approval'].includes(l.status) && <button disabled={busy} onClick={() => reject(l._id)} className="rounded border px-3 py-1 text-sm text-red-700">Reject</button>}
                 <Link to={`/listings/${l._id}`} className="rounded border px-3 py-1 text-sm hover:bg-ink/5">View</Link>
               </div>
+              {l.status !== 'expert_review' && l.status !== 'submitted' && <ValuationTerms listing={l} admin busy={busy}
+                respond={(id, data) => review(() => valuationApi.respond(id, data), 'Offer sent to seller')} />}
             </div>
           ))}
           {!pendingListings.length && <p className="text-muted">No pending listings.</p>}
@@ -129,13 +136,19 @@ export function AdminDashboardPage() {
       <section className="mt-12">
         <h2 className="font-serif text-xl">Schedule Auction</h2>
         <form onSubmit={createAuction} className="mt-4 grid gap-4 rounded-lg border border-ink/10 bg-white p-6 sm:grid-cols-2">
-          <input required placeholder="Listing ID" value={auctionForm.listingId} onChange={(e) => setAuctionForm({ ...auctionForm, listingId: e.target.value })} className="rounded border px-3 py-2 sm:col-span-2" />
-          <input required type="number" placeholder="Start Price" value={auctionForm.startPrice} onChange={(e) => setAuctionForm({ ...auctionForm, startPrice: e.target.value })} className="rounded border px-3 py-2" />
-          <input type="number" placeholder="Reserve Price" value={auctionForm.reservePrice} onChange={(e) => setAuctionForm({ ...auctionForm, reservePrice: e.target.value })} className="rounded border px-3 py-2" />
+          <select required aria-label="Approved listing" value={auctionForm.listingId} className="rounded border p-3 sm:col-span-2" onChange={event => {
+            const selected = approved.find(l => l._id === event.target.value);
+            const terms = selected?.terms[0];
+            setAuctionForm({ ...auctionForm, listingId: event.target.value, startPrice: terms?.startPrice ?? '', reservePrice: terms?.reservePrice ?? '' });
+          }}>
+            <option value="">Select an approved listing</option>
+            {approved.map(l => <option key={l._id} value={l._id}>{l.title}</option>)}
+          </select>
+          {auctionForm.listingId && <p className="sm:col-span-2">Agreed opening bid ${auctionForm.startPrice} · Reserve ${auctionForm.reservePrice}</p>}
           <input required type="number" placeholder="Min Increment" value={auctionForm.minIncrement} onChange={(e) => setAuctionForm({ ...auctionForm, minIncrement: e.target.value })} className="rounded border px-3 py-2" />
           <input required type="datetime-local" value={auctionForm.startTime} onChange={(e) => setAuctionForm({ ...auctionForm, startTime: e.target.value })} className="rounded border px-3 py-2" />
           <input required type="datetime-local" value={auctionForm.endTime} onChange={(e) => setAuctionForm({ ...auctionForm, endTime: e.target.value })} className="rounded border px-3 py-2" />
-          <button type="submit" className="rounded bg-ink py-2 text-white sm:col-span-2">Create & Schedule Auction</button>
+          <button type="submit" disabled={busy} className="rounded bg-ink py-2 text-white sm:col-span-2">Create & Schedule Auction</button>
         </form>
       </section>
 

@@ -8,7 +8,8 @@
 - Sellers retain buying access, including watchlists and purchases. Admin bidding is disabled.
 - The dashboard lists submitted items, expert assignments and pending approvals. An expert valuation must precede approval.
 - API integration coverage follows a buyer through rejection, reapplication, verification, submission, expert review and approval.
-- Still pending are seller consent to valuation terms and browser verification of the full journey.
+- Sellers can accept, negotiate or withdraw after valuation. Admins can return revised terms. Approval and scheduling require accepted prices.
+- API tests cover direct acceptance, withdrawal, counteroffers, authorization, stale responses and scheduling. Browser verification of the full journey remains pending.
 - The portfolio scope excludes shipping, delivery, disputes, returns and refunds. Payment confirmation completes the order and auction. Buyers and sellers keep their invoice history.
 
 ### Original prototype

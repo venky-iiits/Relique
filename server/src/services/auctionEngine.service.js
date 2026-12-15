@@ -138,6 +138,14 @@ export async function placeBid({ auctionId, bidderId, amount }) {
   throw new AppError('Bid conflict, please retry', 409, 'BID_CONFLICT');
 }
 
+function requireAgreedPrices(listing, startPrice, reservePrice) {
+  const agreed = listing.terms?.[0];
+  if (agreed?.action !== 'accept' || Number(startPrice) !== agreed.startPrice ||
+      Number(reservePrice) !== agreed.reservePrice) {
+    throw new AppError('Auction prices must match the accepted offer', 409, 'TERMS_MISMATCH');
+  }
+}
+
 export async function scheduleAuction(auctionId) {
   const auction = await Auction.findById(auctionId);
   if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
@@ -145,6 +153,9 @@ export async function scheduleAuction(auctionId) {
     throw new AppError(`Cannot schedule from state ${auction.state}`, 400, 'INVALID_STATE');
   }
 
+  const listing = await Listing.findById(auction.listingId).select('status terms');
+  if (listing?.status !== 'approved') throw new AppError('Listing approval required', 409, 'LISTING_NOT_APPROVED');
+  requireAgreedPrices(listing, auction.startPrice, auction.reservePrice);
   auction.state = 'SCHEDULED';
   auction.originalEndTime = auction.endTime;
   await auction.save();
@@ -234,7 +245,7 @@ export async function createDraftAuction({
   startTime,
   endTime,
 }) {
-  const listing = await Listing.findById(listingId);
+  const listing = await Listing.findById(listingId).select('+terms');
   if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
   if (!isAdmin && listing.sellerId.toString() !== requesterId.toString()) {
     throw new AppError('Not authorized', 403, 'FORBIDDEN');
@@ -243,6 +254,7 @@ export async function createDraftAuction({
     throw new AppError('Listing must be approved before auction', 400, 'LISTING_NOT_APPROVED');
   }
 
+  requireAgreedPrices(listing, startPrice, reservePrice);
   const existing = await Auction.findOne({ listingId });
   if (existing) throw new AppError('Auction already exists for listing', 409, 'AUCTION_EXISTS');
 

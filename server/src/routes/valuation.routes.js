@@ -8,6 +8,7 @@ const router = Router();
 
 router.get('/assignments', authenticate, authorize('expert', 'admin'), valuationController.getAssignments);
 router.post('/', authenticate, authorize('expert', 'admin'), valuationController.valuationValidation, validate, valuationController.submitValuation);
+router.post('/listing/:id/terms', authenticate, authorize('seller', 'admin'), valuationController.respondToTerms);
 router.get('/listing/:listingId', valuationController.getValuation);
 
 export default router;

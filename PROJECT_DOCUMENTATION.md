@@ -270,9 +270,13 @@ sequenceDiagram
 | 4 | Add provenance | `PUT /provenance/:listingId` | — |
 | 5 | Submit for review | `POST /listings/:id/submit` | `submitted` |
 | 6 | Admin assigns expert | `PATCH /admin/listings/:id/assign-expert` | `expert_review` |
-| 7 | Expert submits valuation | `POST /valuations` | `pending_approval` |
-| 8 | Admin approves listing | `PATCH /admin/listings/:id/approve` | `approved` |
-| 9 | Admin creates & schedules auction | `POST /admin/auctions` → `PATCH .../schedule` | `in_auction` |
+| 7 | Expert submits valuation | `POST /valuations` | `seller_review` |
+| 8 | Seller accepts, requests changes or withdraws | `POST /valuations/listing/:id/terms` | `pending_approval`, `negotiating` or `withdrawn` |
+| 9 | Admin responds to a request | Same endpoint with `offer` | `seller_review` |
+| 10 | Admin approves listing | `PATCH /admin/listings/:id/approve` | `approved` |
+| 11 | Admin creates & schedules auction | `POST /admin/auctions` → `PATCH .../schedule` | `in_auction` |
+
+The first offer uses the lower USD estimate as the reserve and half that estimate, rounded up to cents, as the opening bid. Both sides can propose different prices without changing the expert report. Each response references the latest terms entry by its `_id` in `revision`. A stale response returns 409. A seller may withdraw while reviewing an offer or waiting for an admin reply. Admins must send even an unchanged seller request back for explicit acceptance. Only the seller and admin dashboards receive negotiation history. Older listings without recorded consent require a fresh expert review before scheduling.
 
 ### 8.3 Expert Valuation Workflow
 
@@ -280,8 +284,8 @@ sequenceDiagram
 |------|----------|-----|--------|
 | 1 | `/expert/assignments` | `GET /valuations/assignments` | List assigned listings |
 | 2 | Review listing + provenance | `GET /listings/:id`, `GET /provenance/:listingId` | — |
-| 3 | Submit valuation form | `POST /valuations` | Valuation record + listing → `pending_approval` |
-| 4 | Admin approves valuation | `PATCH /admin/valuations/:id/approve` | Listing estimated value updated |
+| 3 | Submit valuation form | `POST /valuations` | Valuation record + listing → `seller_review` |
+| 4 | Seller reviews terms | `POST /valuations/listing/:id/terms` | Accept, negotiate or withdraw |
 
 ### 8.4 Post-auction payment
 
@@ -685,7 +689,6 @@ erDiagram
 | POST | `/auctions` | Create draft auction |
 | PATCH | `/auctions/:id/schedule` | DRAFT → SCHEDULED |
 | PATCH | `/users/:id/verify-seller` | Verify seller account |
-| PATCH | `/valuations/:id/approve` | Approve expert valuation |
 
 ### 18.6 Valuations — `/valuations`
 
@@ -927,8 +930,8 @@ Relique uses a **structured expert valuation workflow**, not automated ML pricin
 | 1 | Admin | Assigns expert to listing | Listing → `expert_review` |
 | 2 | Expert | Reviews item, provenance, documents | — |
 | 3 | Expert | Submits valuation form | `Valuation` record |
-| 4 | System | Updates listing | `estimatedValue: { low, high }`, status → `pending_approval` |
-| 5 | Admin | Approves valuation | Listing ready for auction scheduling |
+| 4 | System | Updates listing | `estimatedValue: { low, high }`, status → `seller_review` |
+| 5 | Seller and admin | Agree on prices, then approve listing | Ready for auction scheduling |
 
 ### Valuation Schema Fields
 
@@ -1105,7 +1108,7 @@ Defined in `server/src/utils/constants.js`:
 
 | Stat | Query |
 |------|-------|
-| Pending listings | `status ∈ [submitted, pending_approval, expert_review]` |
+| Pending listings | `status ∈ [submitted, pending_approval, expert_review, seller_review, negotiating]` |
 | Live auctions | `state ∈ [LIVE, EXTENDED]` |
 | Pending payments | `Order.status = pending_payment` |
 | Total users | `User.countDocuments()` |
@@ -1139,7 +1142,6 @@ flowchart TD
 | `bid.place` | Auction | `POST /auctions/:id/bids` |
 | `auction.schedule` | Auction | `PATCH /admin/auctions/:id/schedule` |
 | `user.verifySeller` | User | `PATCH /admin/users/:id/verify-seller` |
-| `valuation.approve` | Valuation | `PATCH /admin/valuations/:id/approve` |
 
 **Why audit on response finish:** Logging after `res.on('finish')` ensures only successful operations (2xx/3xx) are recorded, avoiding noise from validation failures.
 
@@ -1374,7 +1376,7 @@ Script: `server/seeds/seed.js`
 | 1 | Live bidding | Login as buyer → auction room → bid | Bid appears in history, countdown updates |
 | 2 | Outbid notification | Two buyers bid on same lot | First buyer gets outbid notification |
 | 3 | Seller submission | Login as seller → submit listing | Status → submitted, appears in admin queue |
-| 4 | Expert valuation | Admin assigns expert → expert submits | Listing → pending_approval |
+| 4 | Expert valuation | Admin assigns expert → expert submits | Listing → seller_review |
 | 5 | Auction win + pay | Win auction → orders → mock-pay | Order → paid |
 | 6 | Shipping flow | Seller adds tracking → buyer confirms | Order → completed |
 | 7 | Watchlist alert | Add to watchlist → wait for ending-soon cron | Notification received |
@@ -1673,7 +1675,7 @@ A: Proxy bidding (highest impact for buyers), anti-sniping (standard auction fea
 | Feature | Professional appraisal before auction |
 | User flow | Admin assigns expert → expert reviews → submits valuation → admin approves |
 | Frontend | `ExpertAssignmentsPage.jsx`, `ListingDetailPage.jsx` |
-| API | `GET /valuations/assignments`, `POST /valuations`, `PATCH /admin/valuations/:id/approve` |
+| API | `GET /valuations/assignments`, `POST /valuations`, `POST /valuations/listing/:id/terms` |
 | Business logic | `valuation.controller.js`, `admin.controller.js` |
 | Database | `valuations`, `listings` (estimatedValue, status) |
 | Real-time | None |
@@ -1710,7 +1712,12 @@ A: Proxy bidding (highest impact for buyers), anti-sniping (standard auction fea
 stateDiagram-v2
     draft --> submitted: Seller submits
     submitted --> expert_review: Admin assigns expert
-    expert_review --> pending_approval: Expert submits valuation
+    expert_review --> seller_review: Expert submits valuation
+    seller_review --> negotiating: Seller requests changes
+    negotiating --> seller_review: Admin responds
+    seller_review --> withdrawn: Seller withdraws
+    negotiating --> withdrawn: Seller withdraws
+    seller_review --> pending_approval: Seller accepts
     pending_approval --> approved: Admin approves
     pending_approval --> rejected: Admin rejects
     submitted --> approved: Admin approves (skip expert)

@@ -43,6 +43,20 @@ const listingSchema = new mongoose.Schema(
     },
     assignedExpertId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     rejectionReason: String,
+    // Newest first. Only the seller and admin dashboards request this field.
+    terms: {
+      select: false,
+      default: undefined,
+      type: [{
+        action: { type: String, enum: ['offer', 'request', 'accept', 'withdraw'] },
+        actorId: mongoose.Schema.Types.ObjectId,
+        valuationId: mongoose.Schema.Types.ObjectId,
+        startPrice: Number,
+        reservePrice: Number,
+        note: String,
+        at: { type: Date, default: Date.now },
+      }],
+    },
     estimatedValue: {
       low: Number,
       high: Number,
