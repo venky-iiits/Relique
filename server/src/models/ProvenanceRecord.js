@@ -23,7 +23,7 @@ const provenanceRecordSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-provenanceRecordSchema.index({ listingId: 1 }, { unique: true });
+
 provenanceRecordSchema.index({ 'events.date': 1 });
 
 export const ProvenanceRecord = mongoose.model('ProvenanceRecord', provenanceRecordSchema);

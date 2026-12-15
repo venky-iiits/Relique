@@ -19,10 +19,10 @@ export function Navbar() {
   };
 
   const linkClass = ({ isActive }) =>
-    `text-sm tracking-wide transition-colors ${isActive ? 'text-gold' : 'text-ink/70 hover:text-gold'}`;
+    `text-sm font-medium tracking-wide transition-all duration-300 ${isActive ? 'text-gold' : 'text-ink/60 hover:text-gold'}`;
 
   return (
-    <header className="border-b border-ink/10 bg-white/80 backdrop-blur sticky top-0 z-50">
+    <header className="border-b border-ink/5 bg-white/90 backdrop-blur-lg sticky top-0 z-50 shadow-sm transition-all">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4">
         <Link to="/" className="font-serif text-2xl tracking-widest text-ink">
           RELIQUE
@@ -65,7 +65,7 @@ export function Navbar() {
           ) : (
             <>
               <Link to="/login" className="text-sm text-ink/70 hover:text-gold">Sign In</Link>
-              <Link to="/register" className="rounded bg-ink px-4 py-2 text-sm text-white hover:bg-ink/90">
+              <Link to="/register" className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white hover:bg-ink/90 transition-all shadow-sm hover:shadow-md">
                 Register
               </Link>
             </>

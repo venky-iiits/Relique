@@ -41,7 +41,7 @@ const auctionSchema = new mongoose.Schema(
 
 auctionSchema.index({ state: 1, endTime: 1 });
 auctionSchema.index({ startTime: 1 });
-auctionSchema.index({ listingId: 1 }, { unique: true });
+
 
 auctionSchema.methods.getMinNextBid = function getMinNextBid() {
   const base = this.currentBid > 0 ? this.currentBid : this.startPrice;

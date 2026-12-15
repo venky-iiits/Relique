@@ -29,7 +29,7 @@ export const getListing = asyncHandler(async (req, res) => {
 });
 
 export const getListings = asyncHandler(async (req, res) => {
-  const { q, category, era, status, minPrice, maxPrice, page = 1, limit = 12 } = req.query;
+  const { q, category, era, status, minPrice, maxPrice, sort, page = 1, limit = 12 } = req.query;
   const filter = {};
 
   if (category) filter.category = category;
@@ -39,9 +39,20 @@ export const getListings = asyncHandler(async (req, res) => {
 
   if (q) filter.$text = { $search: q };
 
+  if (minPrice || maxPrice) {
+    filter['estimatedValue.low'] = {};
+    if (minPrice) filter['estimatedValue.low'].$gte = Number(minPrice);
+    if (maxPrice) filter['estimatedValue.low'].$lte = Number(maxPrice);
+  }
+
+  let sortOption = { createdAt: -1 };
+  if (sort === 'price_asc') sortOption = { 'estimatedValue.low': 1 };
+  if (sort === 'price_desc') sortOption = { 'estimatedValue.low': -1 };
+  if (sort === 'newest') sortOption = { createdAt: -1 };
+
   const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
   const [listings, total] = await Promise.all([
-    Listing.find(filter).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit, 10)),
+    Listing.find(filter).sort(sortOption).skip(skip).limit(parseInt(limit, 10)),
     Listing.countDocuments(filter),
   ]);
 

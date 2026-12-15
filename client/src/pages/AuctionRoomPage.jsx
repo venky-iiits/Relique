@@ -18,6 +18,7 @@ export function AuctionRoomPage() {
   const [serverNow, setServerNow] = useState(null);
   const [error, setError] = useState('');
   const [ended, setEnded] = useState(null);
+  const [bidPulse, setBidPulse] = useState(false);
 
   const loadAuction = useCallback(async () => {
     const data = await auctionApi.getOne(id);
@@ -47,12 +48,17 @@ export function AuctionRoomPage() {
         setMinNextBid(data.minNextBid);
         setBidAmount(String(data.minNextBid));
         setError('');
+        // Trigger pulse animation
+        setBidPulse(true);
+        setTimeout(() => setBidPulse(false), 500);
       },
       'bid:accepted': (data) => {
         setAuction(data.auction);
         setMinNextBid(data.minNextBid);
         setBidAmount(String(data.minNextBid));
         setError('');
+        setBidPulse(true);
+        setTimeout(() => setBidPulse(false), 500);
       },
       'bid:rejected': (data) => setError(data.reason),
       'auction:countdown': (data) => {
@@ -82,118 +88,174 @@ export function AuctionRoomPage() {
     setBidAmount(String(minNextBid + increment));
   };
 
-  if (!auction) return <div className="py-20 text-center">Loading auction room...</div>;
+  if (!auction) return (
+    <div className="flex h-[80vh] items-center justify-center">
+      <div className="flex flex-col items-center">
+        <div className="h-12 w-12 animate-spin rounded-full border-2 border-gold border-t-transparent"></div>
+        <p className="mt-4 font-serif text-xl text-ink">Connecting to live auction...</p>
+      </div>
+    </div>
+  );
 
   const listing = auction.listingId;
   const isLive = ['LIVE', 'EXTENDED'].includes(auction.state);
   const canBid = isAuthenticated && hasRole('buyer', 'admin') && isLive && !ended;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8">
-      <div className="mb-4 flex items-center gap-2 text-sm text-muted">
-        <Link to="/auctions" className="hover:text-gold">Auctions</Link>
-        <span>/</span>
-        <span>{listing?.title}</span>
-      </div>
+    <div className="bg-[#fcfbf9] min-h-[90vh]">
+      <div className="mx-auto max-w-7xl px-4 py-8">
+        
+        {/* Breadcrumb */}
+        <div className="mb-6 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-ink/40">
+          <Link to="/auctions" className="hover:text-gold transition-colors">Auctions</Link>
+          <span>/</span>
+          <Link to={`/listings/${listing?._id}`} className="hover:text-gold transition-colors">Lot #{listing?._id?.slice(-4)}</Link>
+          <span>/</span>
+          <span className="text-gold">Live Room</span>
+        </div>
 
-      <div className="grid gap-8 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <div className="overflow-hidden rounded-lg bg-ink/5">
-            <img src={getPrimaryImage(listing)} alt={listing?.title} className="aspect-video w-full object-cover" />
-          </div>
-          <div className="mt-6">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs uppercase tracking-widest text-gold">Lot</p>
-                <h1 className="font-serif text-3xl">{listing?.title}</h1>
-                <p className="mt-1 text-muted">{listing?.category} · {listing?.era}</p>
+        <div className="grid gap-10 lg:grid-cols-12">
+          
+          {/* Left Column: Image & Info */}
+          <div className="lg:col-span-7 flex flex-col gap-8">
+            <div className="relative overflow-hidden rounded-3xl bg-ink/5 border border-ink/10 shadow-[0_20px_50px_rgb(0,0,0,0.05)]">
+              <img src={getPrimaryImage(listing)} alt={listing?.title} className="w-full object-cover max-h-[65vh]" />
+              <div className="absolute top-4 left-4">
+                <span className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold uppercase tracking-widest backdrop-blur-md shadow-lg ${isLive ? 'bg-white/90 text-red-600' : 'bg-ink/80 text-white'}`}>
+                  {isLive && <span className="h-2 w-2 rounded-full bg-red-600 animate-pulse"></span>}
+                  {AUCTION_STATE_LABELS[auction.state]}
+                </span>
               </div>
-              <span className={`rounded-full px-3 py-1 text-xs font-medium uppercase ${isLive ? 'bg-green-100 text-green-700' : 'bg-ink/10 text-muted'}`}>
-                {AUCTION_STATE_LABELS[auction.state]}
-              </span>
             </div>
-          </div>
 
-          <div className="mt-8">
-            <h2 className="font-serif text-xl">Bid History</h2>
-            <div className="mt-4 rounded-lg border border-ink/10 bg-white p-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold">{listing?.category}</p>
+              <h1 className="mt-2 font-serif text-4xl text-ink leading-tight">{listing?.title}</h1>
+              <p className="mt-3 text-lg font-light text-ink/70">
+                {listing?.era} {listing?.era && listing?.origin && '·'} {listing?.origin}
+              </p>
+            </div>
+
+            <div className="rounded-3xl bg-white p-8 border border-ink/5 shadow-sm">
+              <h2 className="font-serif text-2xl text-ink mb-6">Live Activity</h2>
               <BidHistory bids={bidHistory} />
             </div>
           </div>
-        </div>
 
-        <div className="space-y-6">
-          <CountdownTimer endTime={auction.endTime} serverNow={serverNow} />
+          {/* Right Column: Bidding Console */}
+          <div className="lg:col-span-5">
+            <div className="sticky top-28 space-y-6">
+              
+              {/* Timer */}
+              <div className="rounded-3xl bg-ink text-white p-8 shadow-2xl">
+                <CountdownTimer endTime={auction.endTime} serverNow={serverNow} />
+              </div>
 
-          <div className="rounded-lg border border-ink/10 bg-white p-6">
-            <p className="text-xs uppercase tracking-widest text-muted">Current Bid</p>
-            <p className="font-serif text-4xl text-gold">{formatCurrency(auction.currentBid || auction.startPrice)}</p>
-            <p className="mt-1 text-sm text-muted">{auction.bidCount} bids · Min increment {formatCurrency(auction.minIncrement)}</p>
-            {auction.reservePrice > 0 && (
-              <p className="mt-2 text-xs text-muted">
-                Reserve {auction.reserveMet ? 'met ✓' : 'not yet met'} ({formatCurrency(auction.reservePrice)})
-              </p>
-            )}
-          </div>
-
-          {ended && (
-            <div className={`rounded-lg p-4 text-center ${ended.sold ? 'bg-green-50 text-green-800' : 'bg-ink/5 text-muted'}`}>
-              {ended.sold ? (
-                <>
-                  <p className="font-serif text-xl">Sold!</p>
-                  <p className="mt-1">Final price: {formatCurrency(ended.finalPrice)}</p>
-                  {ended.orderId && user?._id === ended.winnerId && (
-                    <Link to="/orders" className="mt-3 inline-block rounded bg-gold px-4 py-2 text-ink">View Order & Pay</Link>
+              {/* Bidding Panel */}
+              <div className={`rounded-3xl p-8 border shadow-xl transition-colors duration-500 ${isLive ? 'bg-white border-gold/30' : 'bg-[#f4f3f0] border-ink/5'}`}>
+                
+                <div className="text-center mb-8">
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink/40 mb-2">Current Bid</p>
+                  <p className={`font-serif text-6xl md:text-7xl transition-all duration-300 ${bidPulse ? 'text-green-500 scale-110' : 'text-gold scale-100'}`}>
+                    {formatCurrency(auction.currentBid || auction.startPrice)}
+                  </p>
+                  <p className="mt-4 text-sm font-medium text-ink/60 bg-ink/5 inline-block px-4 py-1.5 rounded-full">
+                    {auction.bidCount} bids placed
+                  </p>
+                  
+                  {auction.reservePrice > 0 && (
+                    <div className="mt-6 flex justify-center">
+                      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider px-3 py-1 rounded-full ${auction.reserveMet ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                        {auction.reserveMet ? '✓ Reserve Met' : '⚠ Reserve Not Met'}
+                      </span>
+                    </div>
                   )}
-                </>
-              ) : (
-                <p>Auction ended — Reserve not met</p>
-              )}
-            </div>
-          )}
+                </div>
 
-          {canBid && (
-            <form onSubmit={handleBid} className="rounded-lg border border-gold/30 bg-gold/5 p-6">
-              <label className="text-xs uppercase tracking-widest text-muted">Your Bid</label>
-              <div className="mt-2 flex gap-2">
-                <input
-                  type="number"
-                  step="0.01"
-                  min={minNextBid}
-                  value={bidAmount}
-                  onChange={(e) => setBidAmount(e.target.value)}
-                  className="flex-1 rounded border border-ink/20 px-3 py-2 text-lg"
-                />
-                <button type="submit" className="rounded bg-ink px-6 py-2 font-medium text-white hover:bg-ink/90">
-                  Bid
-                </button>
+                {ended && (
+                  <div className={`mt-8 rounded-2xl p-6 text-center border ${ended.sold ? 'bg-green-50 border-green-200 text-green-800' : 'bg-ink/5 border-ink/10 text-ink/60'}`}>
+                    {ended.sold ? (
+                      <>
+                        <h3 className="font-serif text-3xl mb-2">Sold!</h3>
+                        <p className="font-medium text-lg">Final price: {formatCurrency(ended.finalPrice)}</p>
+                        {ended.orderId && user?._id === ended.winnerId && (
+                          <Link to="/orders" className="mt-4 block w-full rounded-full bg-green-700 py-3 text-sm font-bold tracking-wide text-white hover:bg-green-800 transition-all shadow-md">
+                            Complete Checkout
+                          </Link>
+                        )}
+                        {ended.orderId && user?._id !== ended.winnerId && (
+                          <p className="mt-4 text-sm font-medium">Won by another bidder.</p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <h3 className="font-serif text-2xl mb-2">Unsold</h3>
+                        <p>The reserve price was not met.</p>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {canBid && (
+                  <form onSubmit={handleBid} className="mt-8 border-t border-ink/5 pt-8">
+                    <label className="block text-sm font-semibold text-ink mb-4 text-center">Place Your Bid</label>
+                    
+                    <div className="grid grid-cols-3 gap-2 mb-4">
+                      <button type="button" onClick={() => quickBid(0)} className="rounded-xl border border-ink/10 bg-white py-3 text-sm font-medium hover:border-gold hover:text-gold transition-colors">
+                        Min {formatCurrency(minNextBid)}
+                      </button>
+                      <button type="button" onClick={() => quickBid(auction.minIncrement)} className="rounded-xl border border-ink/10 bg-white py-3 text-sm font-medium hover:border-gold hover:text-gold transition-colors">
+                        +{formatCurrency(auction.minIncrement)}
+                      </button>
+                      <button type="button" onClick={() => quickBid(auction.minIncrement * 4)} className="rounded-xl border border-ink/10 bg-white py-3 text-sm font-medium hover:border-gold hover:text-gold transition-colors">
+                        +{formatCurrency(auction.minIncrement * 4)}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="relative flex-1">
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink/40 font-serif text-xl">$</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={minNextBid}
+                          value={bidAmount}
+                          onChange={(e) => setBidAmount(e.target.value)}
+                          className="w-full rounded-2xl border-2 border-ink/10 bg-[#fbfbfb] pl-10 pr-4 py-4 text-2xl font-medium focus:border-gold focus:ring-0 outline-none transition-all"
+                        />
+                      </div>
+                      <button type="submit" className="shrink-0 rounded-2xl bg-ink px-8 py-4 text-lg font-bold text-white hover:bg-ink/90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5">
+                        Bid Now
+                      </button>
+                    </div>
+                    
+                    {error && (
+                      <div className="mt-4 rounded-xl bg-red-50 p-3 text-center text-sm font-medium text-red-600 border border-red-100">
+                        {error}
+                      </div>
+                    )}
+                    
+                    {!connected && (
+                      <div className="mt-4 rounded-xl bg-amber-50 p-3 text-center text-sm font-medium text-amber-700 flex items-center justify-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping"></span>
+                        Reconnecting to live feed...
+                      </div>
+                    )}
+                  </form>
+                )}
+
+                {!isAuthenticated && isLive && (
+                  <div className="mt-8 rounded-2xl bg-ink/5 p-6 text-center border border-ink/10">
+                    <p className="font-medium text-ink">Want to participate?</p>
+                    <p className="mt-1 text-sm text-ink/60 mb-4">Sign in to your buyer account to place bids.</p>
+                    <Link to="/login" className="inline-block rounded-full bg-ink px-8 py-3 text-sm font-bold text-white hover:bg-ink/90 transition-colors shadow-md">
+                      Sign In to Bid
+                    </Link>
+                  </div>
+                )}
               </div>
-              <div className="mt-3 flex gap-2">
-                <button type="button" onClick={() => quickBid(0)} className="rounded border border-ink/20 px-3 py-1 text-xs hover:bg-white">
-                  Min {formatCurrency(minNextBid)}
-                </button>
-                <button type="button" onClick={() => quickBid(auction.minIncrement)} className="rounded border border-ink/20 px-3 py-1 text-xs hover:bg-white">
-                  +{formatCurrency(auction.minIncrement)}
-                </button>
-                <button type="button" onClick={() => quickBid(auction.minIncrement * 5)} className="rounded border border-ink/20 px-3 py-1 text-xs hover:bg-white">
-                  +{formatCurrency(auction.minIncrement * 5)}
-                </button>
-              </div>
-              {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-              {!connected && <p className="mt-2 text-xs text-amber-600">Reconnecting to live feed...</p>}
-            </form>
-          )}
-
-          {!isAuthenticated && isLive && (
-            <div className="rounded-lg border border-ink/10 p-4 text-center">
-              <p className="text-sm text-muted">Sign in as a buyer to place bids</p>
-              <Link to="/login" className="mt-2 inline-block text-gold hover:underline">Sign In</Link>
             </div>
-          )}
-
-          <Link to={`/listings/${listing?._id}`} className="block text-center text-sm text-gold hover:underline">
-            View full listing details →
-          </Link>
+          </div>
         </div>
       </div>
     </div>

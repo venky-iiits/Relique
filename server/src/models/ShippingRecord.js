@@ -18,7 +18,7 @@ const shippingRecordSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-shippingRecordSchema.index({ orderId: 1 }, { unique: true });
+
 shippingRecordSchema.index({ trackingNumber: 1 });
 
 export const ShippingRecord = mongoose.model('ShippingRecord', shippingRecordSchema);

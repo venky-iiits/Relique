@@ -8,19 +8,30 @@ export function BrowsePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
+  
   const [filters, setFilters] = useState({
     q: searchParams.get('q') || '',
     category: searchParams.get('category') || '',
     era: searchParams.get('era') || '',
+    minPrice: searchParams.get('minPrice') || '',
+    maxPrice: searchParams.get('maxPrice') || '',
+    sort: searchParams.get('sort') || 'newest',
   });
 
   useEffect(() => {
     setLoading(true);
-    listingApi.getAll(filters)
+    listingApi.getAll({
+      q: searchParams.get('q') || '',
+      category: searchParams.get('category') || '',
+      era: searchParams.get('era') || '',
+      minPrice: searchParams.get('minPrice') || '',
+      maxPrice: searchParams.get('maxPrice') || '',
+      sort: searchParams.get('sort') || 'newest'
+    })
       .then((d) => setListings(d.listings))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [filters]);
+  }, [searchParams]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -28,51 +39,112 @@ export function BrowsePage() {
     if (filters.q) params.q = filters.q;
     if (filters.category) params.category = filters.category;
     if (filters.era) params.era = filters.era;
+    if (filters.minPrice) params.minPrice = filters.minPrice;
+    if (filters.maxPrice) params.maxPrice = filters.maxPrice;
+    if (filters.sort && filters.sort !== 'newest') params.sort = filters.sort;
     setSearchParams(params);
   };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12">
-      <h1 className="font-serif text-4xl">Browse Collection</h1>
-      <p className="mt-2 text-muted">Explore authenticated art and antiques</p>
+      <div className="text-center mb-10">
+        <h1 className="font-serif text-5xl text-ink tracking-tight">Browse Collection</h1>
+        <p className="mt-4 text-muted text-lg font-light">Explore authenticated fine art and rare antiques</p>
+      </div>
 
-      <form onSubmit={handleSearch} className="mt-8 flex flex-wrap gap-4 rounded-lg border border-ink/10 bg-white p-4">
-        <input
-          type="text"
-          placeholder="Search..."
-          value={filters.q}
-          onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-          className="flex-1 rounded border border-ink/20 px-3 py-2 min-w-[200px]"
-        />
-        <select
-          value={filters.category}
-          onChange={(e) => setFilters({ ...filters, category: e.target.value })}
-          className="rounded border border-ink/20 px-3 py-2"
+      <form 
+        onSubmit={handleSearch} 
+        className="mb-12 mx-auto max-w-6xl rounded-2xl bg-white/60 backdrop-blur-md border border-ink/5 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] flex flex-wrap items-end gap-4"
+      >
+        <div className="flex-1 min-w-[200px]">
+          <label className="block text-xs font-medium text-ink/70 mb-1 ml-1">Search</label>
+          <input
+            type="text"
+            placeholder="Search artists, items..."
+            value={filters.q}
+            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+            className="w-full rounded-xl border border-ink/10 bg-white/80 px-4 py-2.5 text-sm focus:border-gold focus:ring-1 focus:ring-gold outline-none transition-all placeholder:text-ink/30"
+          />
+        </div>
+
+        <div className="w-full sm:w-auto min-w-[160px]">
+          <label className="block text-xs font-medium text-ink/70 mb-1 ml-1">Category</label>
+          <select
+            value={filters.category}
+            onChange={(e) => setFilters({ ...filters, category: e.target.value })}
+            className="w-full rounded-xl border border-ink/10 bg-white/80 px-4 py-2.5 text-sm focus:border-gold focus:ring-1 focus:ring-gold outline-none transition-all"
+          >
+            <option value="">All Categories</option>
+            {CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>{c.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="w-full sm:w-auto min-w-[200px]">
+          <label className="block text-xs font-medium text-ink/70 mb-1 ml-1">Price Range</label>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              placeholder="Min"
+              value={filters.minPrice}
+              onChange={(e) => setFilters({ ...filters, minPrice: e.target.value })}
+              className="w-full rounded-xl border border-ink/10 bg-white/80 px-3 py-2.5 text-sm focus:border-gold focus:ring-1 focus:ring-gold outline-none transition-all placeholder:text-ink/30"
+            />
+            <span className="text-ink/30">-</span>
+            <input
+              type="number"
+              placeholder="Max"
+              value={filters.maxPrice}
+              onChange={(e) => setFilters({ ...filters, maxPrice: e.target.value })}
+              className="w-full rounded-xl border border-ink/10 bg-white/80 px-3 py-2.5 text-sm focus:border-gold focus:ring-1 focus:ring-gold outline-none transition-all placeholder:text-ink/30"
+            />
+          </div>
+        </div>
+
+        <div className="w-full sm:w-auto min-w-[160px]">
+          <label className="block text-xs font-medium text-ink/70 mb-1 ml-1">Sort by</label>
+          <select
+            value={filters.sort}
+            onChange={(e) => setFilters({ ...filters, sort: e.target.value })}
+            className="w-full rounded-xl border border-ink/10 bg-white/80 px-4 py-2.5 text-sm focus:border-gold focus:ring-1 focus:ring-gold outline-none transition-all"
+          >
+            <option value="newest">Newest Arrivals</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+          </select>
+        </div>
+
+        <button 
+          type="submit" 
+          className="w-full sm:w-auto rounded-xl bg-ink px-8 py-2.5 text-sm font-medium text-white hover:bg-ink/90 transition-all shadow-md shrink-0"
         >
-          <option value="">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>{c.label}</option>
-          ))}
-        </select>
-        <input
-          type="text"
-          placeholder="Era (e.g. Victorian)"
-          value={filters.era}
-          onChange={(e) => setFilters({ ...filters, era: e.target.value })}
-          className="rounded border border-ink/20 px-3 py-2"
-        />
-        <button type="submit" className="rounded bg-ink px-6 py-2 text-white hover:bg-ink/90">Search</button>
+          Apply
+        </button>
       </form>
 
       {loading ? (
-        <div className="mt-12 text-center text-muted">Loading...</div>
-      ) : (
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {listings.map((l) => (
-            <ListingCard key={l._id} listing={l} />
-          ))}
-          {!listings.length && <p className="col-span-full text-center text-muted">No listings found.</p>}
+        <div className="flex items-center justify-center py-20 text-muted">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent"></div>
+          <span className="ml-3 font-medium">Loading collection...</span>
         </div>
+      ) : (
+        <>
+          <div className="mb-6 flex items-center justify-between text-sm text-ink/60 font-medium">
+            <p>Showing {listings.length} results</p>
+          </div>
+          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {listings.map((l) => (
+              <ListingCard key={l._id} listing={l} />
+            ))}
+            {!listings.length && (
+              <div className="col-span-full py-32 text-center bg-white/40 rounded-3xl border border-ink/5">
+                <p className="font-serif text-3xl text-ink">No items found</p>
+                <p className="mt-3 text-muted">Try adjusting your filters or search terms.</p>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

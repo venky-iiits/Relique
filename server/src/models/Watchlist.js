@@ -9,6 +9,6 @@ const watchlistSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-watchlistSchema.index({ userId: 1 }, { unique: true });
+
 
 export const Watchlist = mongoose.model('Watchlist', watchlistSchema);

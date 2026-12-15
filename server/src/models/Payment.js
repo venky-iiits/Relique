@@ -18,6 +18,6 @@ const paymentSchema = new mongoose.Schema(
 );
 
 paymentSchema.index({ orderId: 1 });
-paymentSchema.index({ stripeSessionId: 1 }, { unique: true, sparse: true });
+
 
 export const Payment = mongoose.model('Payment', paymentSchema);

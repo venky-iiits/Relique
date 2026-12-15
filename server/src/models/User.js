@@ -52,7 +52,7 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-userSchema.index({ email: 1 }, { unique: true });
+
 userSchema.index({ role: 1 });
 
 userSchema.methods.comparePassword = async function comparePassword(password) {
