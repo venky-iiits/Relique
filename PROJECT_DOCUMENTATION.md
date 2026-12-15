@@ -1,5 +1,7 @@
 # Relique — Project Documentation
 
+> **Current portfolio flow** — Winning bids create a pending invoice. Confirmed payment completes the order and auction. Unsold auctions create no order. Legacy fulfillment and dispute references below describe the original prototype only.
+
 > **Single source of truth** for the Relique MERN auction house platform.  
 > Last updated: 2026-08-29 · MVP: 28/28 features complete
 
@@ -281,18 +283,9 @@ sequenceDiagram
 | 3 | Submit valuation form | `POST /valuations` | Valuation record + listing → `pending_approval` |
 | 4 | Admin approves valuation | `PATCH /admin/valuations/:id/approve` | Listing estimated value updated |
 
-### 8.4 Post-Auction Payment & Fulfillment
+### 8.4 Post-auction payment
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending_payment: Auction won
-    pending_payment --> paid: Stripe checkout / mock-pay
-    paid --> shipped: Seller adds tracking
-    shipped --> completed: Buyer confirms delivery
-    completed --> [*]
-```
-
----
+The winner selects Pay now in Orders. A verified paid Stripe Checkout event completes the sale. Development servers without Stripe offer an explicit simulated payment. Failed or cancelled checkout leaves the invoice pending for retry.
 
 ## 9. Business Rules
 

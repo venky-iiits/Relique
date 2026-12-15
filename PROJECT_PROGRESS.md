@@ -9,7 +9,7 @@
 - The dashboard lists submitted items, expert assignments and pending approvals. An expert valuation must precede approval.
 - API integration coverage follows a buyer through rejection, reapplication, verification, submission, expert review and approval.
 - Still pending are seller consent to valuation terms and browser verification of the full journey.
-- The portfolio scope excludes shipping, delivery, disputes, returns and refunds. Existing prototype screens remain.
+- The portfolio scope excludes shipping, delivery, disputes, returns and refunds. Payment confirmation completes the order and auction. Buyers and sellers keep their invoice history.
 
 ### Original prototype
 

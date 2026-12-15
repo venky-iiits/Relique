@@ -1,3 +1,7 @@
+import { Order } from '../src/models/Order.js';
+import { Payment } from '../src/models/Payment.js';
+import { Notification } from '../src/models/Notification.js';
+import { completePayment, handleStripeWebhook } from '../src/services/order.service.js';
 import bcrypt from 'bcryptjs';
 import { User } from '../src/models/User.js';
 import { Listing } from '../src/models/Listing.js';
@@ -74,5 +78,41 @@ describe('Auction Engine', () => {
     const closed = await auctionEngine.closeAuction(auction._id);
     expect(closed.state).toBe('PAYMENT_PENDING');
     expect(closed.winnerId.toString()).toBe(buyer._id.toString());
+  });
+
+  async function winningOrder() {
+    await auctionEngine.placeBid({ auctionId: auction.id, bidderId: buyer.id, amount: 500 });
+    await Auction.updateOne({ _id: auction.id }, { endTime: new Date(Date.now() - 1000) });
+    await auctionEngine.closeAuction(auction.id);
+    return Order.findOne({ auctionId: auction.id });
+  }
+
+  test('only the winner can complete payment and retries preserve the receipt', async () => {
+    const order = await winningOrder();
+    await expect(completePayment(order.id, buyer2.id)).rejects.toThrow('Order unavailable');
+    const receipt = await completePayment(order.id, buyer.id);
+    expect(receipt.status).toBe('completed');
+    expect(receipt.completedAt).toEqual(receipt.paidAt);
+    expect((await completePayment(order.id, buyer.id)).paidAt).toEqual(receipt.paidAt);
+    expect((await Auction.findById(auction.id)).state).toBe('COMPLETED');
+    expect(await Notification.countDocuments({ type: 'payment_received' })).toBe(2);
+  });
+
+  test('only a matching paid checkout completes the order once', async () => {
+    const order = await winningOrder();
+    await Payment.create({ orderId: order.id, amount: 500, stripeSessionId: 'cs_test' });
+    const session = { id: 'cs_test', metadata: { orderId: order.id }, currency: 'usd',
+      amount_total: 50000, payment_status: 'unpaid' };
+    const webhook = () => handleStripeWebhook({ type: 'checkout.session.completed', data: { object: session } });
+    await webhook();
+    session.payment_status = 'paid';
+    session.amount_total = 100;
+    await webhook();
+    expect((await Order.findById(order.id)).status).toBe('pending_payment');
+    session.amount_total = 50000;
+    await Promise.all([webhook(), webhook()]);
+    expect((await Order.findById(order.id)).status).toBe('completed');
+    expect((await Payment.findOne({ orderId: order.id })).status).toBe('completed');
+    expect(await Notification.countDocuments({ type: 'payment_received' })).toBe(2);
   });
 });

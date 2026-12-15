@@ -7,35 +7,35 @@ import { formatCurrency, formatDate } from '../utils/formatters';
 export function OrdersPage() {
   const { user, hasRole } = useAuth();
   const [orders, setOrders] = useState([]);
-  const [shippingForm, setShippingForm] = useState({});
+  const [demo, setDemo] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    orderApi.getAll().then((d) => setOrders(d.orders)).catch(console.error);
-  }, []);
+  async function loadOrders() {
+    const data = await orderApi.getAll();
+    setOrders(data.orders);
+    setDemo(data.demoPayment);
+  }
+
+  useEffect(() => { loadOrders().catch(err => setError(err.message)); }, []);
 
   const handlePay = async (orderId) => {
+    setBusy(true);
+    setError('');
     try {
-      const { url } = await orderApi.checkout(orderId);
-      if (url) window.location.href = url;
-    } catch {
-      await orderApi.mockPay(orderId);
-      const d = await orderApi.getAll();
-      setOrders(d.orders);
+      if (demo) {
+        await orderApi.mockPay(orderId);
+        await loadOrders();
+      } else {
+        const { url } = await orderApi.checkout(orderId);
+        if (!url) throw new Error('Checkout unavailable. Please try again.');
+        window.location.assign(url);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
-  };
-
-  const handleShipping = async (orderId) => {
-    const form = shippingForm[orderId];
-    if (!form?.carrier || !form?.trackingNumber) return;
-    await orderApi.updateShipping(orderId, form);
-    const d = await orderApi.getAll();
-    setOrders(d.orders);
-  };
-
-  const handleConfirmDelivery = async (orderId) => {
-    await orderApi.confirmDelivery(orderId);
-    const d = await orderApi.getAll();
-    setOrders(d.orders);
   };
 
   const statusLabel = (s) => s.replace(/_/g, ' ');
@@ -43,14 +43,15 @@ export function OrdersPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-12">
       <h1 className="font-serif text-3xl">Orders</h1>
-      <p className="mt-2 text-muted">{hasRole('seller') ? 'Manage sales and shipping' : 'Your purchases and invoices'}</p>
+      <p className="mt-2 text-muted">{hasRole('seller') ? 'Your purchases and sales' : 'Your purchases and invoices'}</p>
 
+      {error && <p role="alert" className="mt-4 text-red-700">{error}</p>}
       <div className="mt-8 space-y-4">
         {orders.map((order) => (
           <div key={order._id} className="rounded-lg border border-ink/10 bg-white p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs uppercase tracking-wider text-muted">{order.invoiceNumber}</p>
+                <p className="text-xs uppercase tracking-wider text-muted">{order.buyerId === user?._id ? 'Purchase' : 'Sale'} · {order.invoiceNumber}</p>
                 <h3 className="mt-1 font-serif text-xl">{order.listingId?.title}</h3>
                 <p className="mt-1 text-sm text-muted">{formatDate(order.createdAt)} · <span className="capitalize">{statusLabel(order.status)}</span></p>
               </div>
@@ -59,20 +60,8 @@ export function OrdersPage() {
 
             <div className="mt-4 flex flex-wrap gap-2">
               {order.status === 'pending_payment' && (order.buyerId?._id || order.buyerId)?.toString() === user?._id?.toString() && (
-                <button onClick={() => handlePay(order._id)} className="rounded bg-gold px-4 py-2 text-ink hover:bg-gold-dark">
-                  Pay Now
-                </button>
-              )}
-              {order.status === 'paid' && hasRole('seller', 'admin') && (order.sellerId?._id || order.sellerId)?.toString() === user?._id?.toString() && (
-                <div className="flex flex-wrap gap-2 items-end">
-                  <input placeholder="Carrier" value={shippingForm[order._id]?.carrier || ''} onChange={(e) => setShippingForm({ ...shippingForm, [order._id]: { ...shippingForm[order._id], carrier: e.target.value } })} className="rounded border px-3 py-2 text-sm" />
-                  <input placeholder="Tracking #" value={shippingForm[order._id]?.trackingNumber || ''} onChange={(e) => setShippingForm({ ...shippingForm, [order._id]: { ...shippingForm[order._id], trackingNumber: e.target.value } })} className="rounded border px-3 py-2 text-sm" />
-                  <button onClick={() => handleShipping(order._id)} className="rounded bg-ink px-4 py-2 text-sm text-white">Mark Shipped</button>
-                </div>
-              )}
-              {order.status === 'shipped' && (order.buyerId?._id || order.buyerId)?.toString() === user?._id?.toString() && (
-                <button onClick={() => handleConfirmDelivery(order._id)} className="rounded bg-green-600 px-4 py-2 text-white text-sm">
-                  Confirm Delivery
+                <button disabled={busy} onClick={() => handlePay(order._id)} className="rounded bg-gold px-4 py-2 text-ink hover:bg-gold-dark">
+                  {demo ? 'Simulate payment' : 'Pay now'}
                 </button>
               )}
               {order.listingId?._id && (

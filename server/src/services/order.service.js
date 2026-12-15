@@ -1,6 +1,5 @@
 import { Order } from '../models/Order.js';
 import { Payment } from '../models/Payment.js';
-import { ShippingRecord } from '../models/ShippingRecord.js';
 import { Auction } from '../models/Auction.js';
 import { AppError } from '../utils/AppError.js';
 import { stripe, isStripeConfigured } from '../config/stripe.js';
@@ -100,107 +99,42 @@ export async function createCheckoutSession(orderId, userId) {
   return { sessionId: session.id, url: session.url };
 }
 
-export async function handleStripeWebhook(event) {
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
-    const orderId = session.metadata?.orderId;
-    if (!orderId) return;
-
-    const order = await Order.findById(orderId);
-    if (!order) return;
-
-    order.status = 'paid';
-    order.paidAt = new Date();
-    await order.save();
-
-    await Payment.findOneAndUpdate(
-      { stripeSessionId: session.id },
-      { status: 'completed', stripePaymentIntentId: session.payment_intent }
-    );
-
-    await Auction.findByIdAndUpdate(order.auctionId, { state: 'PAID' });
-
-    await notificationService.createNotification({
-      userId: order.sellerId,
-      type: 'payment_received',
-      title: 'Payment received',
-      message: `Payment received for order ${order.invoiceNumber}.`,
-      payload: { orderId: order._id },
-    });
-
-    await notificationService.createNotification({
-      userId: order.buyerId,
-      type: 'payment_due',
-      title: 'Payment confirmed',
-      message: 'Your payment was successful. Awaiting shipment.',
-      payload: { orderId: order._id },
-    });
-  }
-}
-
-export async function updateShipping(orderId, sellerId, { carrier, trackingNumber, notes }) {
-  const order = await Order.findById(orderId);
-  if (!order) throw new AppError('Order not found', 404, 'NOT_FOUND');
-  if (order.sellerId.toString() !== sellerId.toString()) {
-    throw new AppError('Not authorized', 403, 'FORBIDDEN');
-  }
-  if (!['paid', 'fulfillment'].includes(order.status)) {
-    throw new AppError('Order must be paid before shipping', 400, 'INVALID_ORDER_STATUS');
-  }
-
-  const shipping = await ShippingRecord.findOneAndUpdate(
-    { orderId },
-    {
-      carrier,
-      trackingNumber,
-      notes,
-      status: 'shipped',
-      shippedAt: new Date(),
-      updatedBy: sellerId,
-    },
-    { upsert: true, new: true }
+export async function completePayment(orderId, buyerId) {
+  const now = new Date();
+  const key = { _id: orderId, buyerId };
+  const updated = await Order.findOneAndUpdate(
+    { ...key, status: 'pending_payment' },
+    { status: 'completed', paidAt: now, completedAt: now },
+    { new: true }
   );
+  const order = updated || await Order.findOne({ ...key, status: 'completed' });
+  if (!order) throw new AppError('Order unavailable for payment', 404, 'NOT_FOUND');
 
-  order.status = 'shipped';
-  await order.save();
-  await Auction.findByIdAndUpdate(order.auctionId, { state: 'FULFILLMENT' });
-
-  await notificationService.createNotification({
-    userId: order.buyerId,
-    type: 'shipped',
-    title: 'Your item has shipped',
-    message: `Tracking: ${trackingNumber} via ${carrier}`,
-    payload: { orderId, trackingNumber, carrier },
-  });
-
-  return shipping;
-}
-
-export async function confirmDelivery(orderId, buyerId) {
-  const order = await Order.findById(orderId);
-  if (!order) throw new AppError('Order not found', 404, 'NOT_FOUND');
-  if (order.buyerId.toString() !== buyerId.toString()) {
-    throw new AppError('Not authorized', 403, 'FORBIDDEN');
+  // A retry can finish the auction update after an interrupted request.
+  await Auction.updateOne({ _id: order.auctionId, state: 'PAYMENT_PENDING' }, { state: 'COMPLETED' });
+  if (updated) {
+    await Promise.all([order.sellerId, order.buyerId].map(userId =>
+      notificationService.createNotification({
+        userId, type: 'payment_received', title: 'Order completed',
+        message: `Payment confirmed for invoice ${order.invoiceNumber}.`,
+        payload: { orderId: order._id },
+      })
+    ));
   }
-
-  order.status = 'completed';
-  order.completedAt = new Date();
-  await order.save();
-
-  await ShippingRecord.findOneAndUpdate(
-    { orderId },
-    { status: 'delivered', deliveredAt: new Date() }
-  );
-
-  await Auction.findByIdAndUpdate(order.auctionId, { state: 'COMPLETED' });
-
-  await notificationService.createNotification({
-    userId: order.sellerId,
-    type: 'delivered',
-    title: 'Delivery confirmed',
-    message: `Buyer confirmed delivery for order ${order.invoiceNumber}.`,
-    payload: { orderId },
-  });
-
   return order;
+}
+
+export async function handleStripeWebhook(event) {
+  if (event.type !== 'checkout.session.completed') return;
+  const session = event.data.object;
+  if (session.payment_status !== 'paid' || !session.metadata?.orderId || !session.id) return;
+  const payment = await Payment.findOne({ stripeSessionId: session.id, orderId: session.metadata.orderId });
+  if (!payment) return;
+  const order = await Order.findById(payment.orderId);
+  if (!order || session.amount_total !== Math.round(order.amount * 100) ||
+      session.currency !== order.currency.toLowerCase()) return;
+  await completePayment(order.id, order.buyerId);
+  await Payment.updateOne({ _id: payment.id }, {
+    status: 'completed', stripePaymentIntentId: session.payment_intent,
+  });
 }

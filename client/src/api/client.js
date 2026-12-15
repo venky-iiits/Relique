@@ -105,8 +105,6 @@ export const orderApi = {
   getOne: (id) => api.get(`/orders/${id}`),
   checkout: (id) => api.post(`/orders/${id}/checkout`),
   mockPay: (id) => api.post(`/orders/${id}/mock-pay`),
-  updateShipping: (id, data) => api.post(`/orders/${id}/shipping`, data),
-  confirmDelivery: (id) => api.post(`/orders/${id}/confirm-delivery`),
 };
 
 export const notificationApi = {

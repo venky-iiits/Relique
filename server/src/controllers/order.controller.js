@@ -6,7 +6,7 @@ import { AppError } from '../utils/AppError.js';
 
 export const getOrders = asyncHandler(async (req, res) => {
   const orders = await orderService.getOrdersForUser(req.user._id, req.user.role);
-  res.json({ success: true, orders });
+  res.json({ success: true, orders, demoPayment: env.nodeEnv !== 'production' && !isStripeConfigured() });
 });
 
 export const getOrder = asyncHandler(async (req, res) => {
@@ -17,16 +17,6 @@ export const getOrder = asyncHandler(async (req, res) => {
 export const createCheckout = asyncHandler(async (req, res) => {
   const session = await orderService.createCheckoutSession(req.params.id, req.user._id);
   res.json({ success: true, ...session });
-});
-
-export const updateShipping = asyncHandler(async (req, res) => {
-  const shipping = await orderService.updateShipping(req.params.id, req.user._id, req.body);
-  res.json({ success: true, shipping });
-});
-
-export const confirmDelivery = asyncHandler(async (req, res) => {
-  const order = await orderService.confirmDelivery(req.params.id, req.user._id);
-  res.json({ success: true, order });
 });
 
 export const stripeWebhook = async (req, res) => {
@@ -48,14 +38,9 @@ export const stripeWebhook = async (req, res) => {
 };
 
 export const mockPay = asyncHandler(async (req, res) => {
-  if (env.nodeEnv === 'production') {
-    throw new AppError('Not available in production', 403, 'FORBIDDEN');
+  if (env.nodeEnv === 'production' || isStripeConfigured()) {
+    throw new AppError('Demo payments unavailable', 403, 'FORBIDDEN');
   }
-  const order = await (await import('../models/Order.js')).Order.findById(req.params.id);
-  if (!order) throw new AppError('Order not found', 404, 'NOT_FOUND');
-  order.status = 'paid';
-  order.paidAt = new Date();
-  await order.save();
-  await (await import('../models/Auction.js')).Auction.findByIdAndUpdate(order.auctionId, { state: 'PAID' });
-  res.json({ success: true, order, message: 'Mock payment successful (dev only)' });
+  const order = await orderService.completePayment(req.params.id, req.user._id);
+  res.json({ success: true, order });
 });
