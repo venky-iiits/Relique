@@ -1,3 +1,4 @@
+import { NotificationProvider } from './context/NotificationContext';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
@@ -24,6 +25,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <SocketProvider>
+          <NotificationProvider>
           <Routes>
             <Route element={<MainLayout />}>
               <Route index element={<HomePage />} />
@@ -43,6 +45,7 @@ export default function App() {
               <Route path="admin" element={<ProtectedRoute roles={['admin']}><AdminDashboardPage /></ProtectedRoute>} />
             </Route>
           </Routes>
+          </NotificationProvider>
         </SocketProvider>
       </AuthProvider>
     </BrowserRouter>

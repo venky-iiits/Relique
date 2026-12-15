@@ -10,6 +10,7 @@ let ioInstance = null;
 
 export function setSocketIO(io) {
   ioInstance = io;
+  notificationService.setNotificationSocket(io);
 }
 
 export function getSocketIO() {
@@ -19,12 +20,6 @@ export function getSocketIO() {
 function emitToAuction(auctionId, event, data) {
   if (ioInstance) {
     ioInstance.to(`auction:${auctionId}`).emit(event, data);
-  }
-}
-
-function emitToUser(userId, event, data) {
-  if (ioInstance) {
-    ioInstance.to(`user:${userId}`).emit(event, data);
   }
 }
 
@@ -96,7 +91,6 @@ export async function persistBid(auction) {
   const cleared = await Auction.updateOne({ _id: auctionId, 'pendingBid._id': _id },
     { $unset: { pendingBid: 1 } }, { timestamps: false });
   if (cleared.modifiedCount && ioInstance) {
-    if (previousBidderId) emitToUser(previousBidderId, 'notification:new', { type: 'outbid', auctionId });
     // Broadcast the revision that committed, even if a newer bid is already arriving.
     const revision = Auction.hydrate(auction.toObject({ depopulate: true }));
     revision.pendingBid = undefined;
@@ -274,7 +268,9 @@ export async function openAuction(auctionId) {
     _id: auctionId, state: 'SCHEDULED', startTime: { $lte: now }, endTime: { $gt: now },
   }, { $set: { state: 'LIVE' } }, { returnDocument: 'after' });
   if (!auction) return Auction.findById(auctionId);
-  emitToAuction(auctionId, 'auction:state', await getAuctionSnapshot(auctionId));
+  const snapshot = await getAuctionSnapshot(auctionId);
+  emitToAuction(auctionId, 'auction:state', snapshot);
+  await notificationService.notifyWatchers(snapshot.auction, 'auction_open');
   return auction;
 }
 
@@ -332,7 +328,6 @@ export async function syncAuction(auction) {
       message: `Winning bid: $${auction.winningBid}. View your invoice in Orders.`,
       payload: { auctionId, orderId: order._id },
     });
-    emitToUser(auction.winnerId, 'notification:new', { type: 'auction_won', auctionId });
     emitToAuction(auctionId, 'auction:ended', {
       sold: true, winnerId: auction.winnerId, finalPrice: auction.winningBid, orderId: order._id,
     });

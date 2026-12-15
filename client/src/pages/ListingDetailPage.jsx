@@ -1,6 +1,7 @@
+import { WatchButton } from '../components/WatchButton';
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { listingApi, auctionApi, watchlistApi, provenanceApi, valuationApi } from '../api/client';
+import { listingApi, auctionApi, provenanceApi, valuationApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, getPrimaryImage, AUCTION_STATE_LABELS } from '../utils/formatters';
 import { ProvenanceTimeline } from '../components/ProvenanceTimeline';
@@ -12,7 +13,6 @@ export function ListingDetailPage() {
   const [auction, setAuction] = useState(null);
   const [provenance, setProvenance] = useState({ events: [] });
   const [valuation, setValuation] = useState(null);
-  const [watching, setWatching] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -25,19 +25,8 @@ export function ListingDetailPage() {
         const a = d.auctions?.find((au) => au.listingId?._id === id || au.listingId === id);
         setAuction(a || null);
       }).catch(() => {}),
-      isAuthenticated ? watchlistApi.check(id).then((d) => setWatching(d.isWatching)).catch(() => {}) : Promise.resolve()
     ]).finally(() => setLoading(false));
   }, [id, isAuthenticated]);
-
-  const toggleWatchlist = async () => {
-    if (watching) {
-      await watchlistApi.remove({ listingId: id });
-      setWatching(false);
-    } else {
-      await watchlistApi.add({ listingId: id });
-      setWatching(true);
-    }
-  };
 
   if (loading || !listing) return (
     <div className="flex h-[50vh] items-center justify-center">
@@ -136,16 +125,7 @@ export function ListingDetailPage() {
             )}
 
             {isAuthenticated && hasRole('buyer', 'seller', 'admin') && (
-              <button 
-                onClick={toggleWatchlist} 
-                className={`mt-4 w-full rounded-full border py-3 text-sm font-semibold tracking-wide transition-all ${
-                  watching 
-                    ? 'border-gold bg-gold/10 text-gold' 
-                    : 'border-ink/20 bg-transparent text-ink hover:bg-ink/5'
-                }`}
-              >
-                {watching ? '♥ Watching' : '♡ Add to Watchlist'}
-              </button>
+              <WatchButton key={id} listingId={id} />
             )}
           </div>
 

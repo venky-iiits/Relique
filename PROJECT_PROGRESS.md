@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Watchlists now follow items into scheduled auctions and link directly to their rooms. In-app alerts cover opening and the last 15 minutes, with a live unread count. Two Chrome sessions verified recipient isolation, duplicate prevention, navigation and removal.
+
 - Proxy bidding lets bidders set private ceilings. Equal ceilings favour earlier bids. Verified automatic defense, private limit increases, reload and takeover in two Chrome sessions.
 
 - Anti-sniping is enabled by default for new auctions. Admins can disable it before opening. Each accepted late bid restores two minutes and preserves the original closing time.

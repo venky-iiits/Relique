@@ -704,7 +704,9 @@ erDiagram
 | PUT | `/:listingId` | ✓ | seller, expert, admin | Upsert full record |
 | POST | `/:listingId/events` | ✓ | seller, expert, admin | Add single event |
 
-### 18.8 Watchlist — `/watchlist` (buyer, admin)
+### 18.8 Watchlist — `/watchlist` (buyer, seller, admin)
+
+Saving either a listing or an auction tracks the underlying listing. The watchlist returns published auction summaries. Removing a listing also clears legacy auction subscriptions. Opening and ending alerts are deduplicated per auction and recipient.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -1064,7 +1066,8 @@ Defined in `server/src/utils/constants.js`:
 | Type | Trigger | Recipient |
 |------|---------|-----------|
 | `outbid` | Higher bid placed | Previous high bidder |
-| `auction_ending` | <15 min remaining (cron) | Watchlist users |
+| `auction_open` | Scheduled auction opens | Watchlist users |
+| `auction_ending` | 15 minutes or less remaining | Watchlist users |
 | `auction_won` | Auction closed, reserve met | Winner |
 | `auction_lost` | — | *(not individually sent in MVP)* |
 | `payment_due` | Payment confirmed | Buyer |
@@ -1082,7 +1085,7 @@ Defined in `server/src/utils/constants.js`:
 | Channel | Status |
 |---------|--------|
 | In-app (MongoDB + REST) | ✓ MVP |
-| Socket push (`notification:new`) | ✓ MVP (outbid, auction_won) |
+| Socket push (`notification:new`) | Refresh the recipient’s inbox after a new notification is saved |
 | Email / SMS | ✗ Future |
 
 ### Feature → Flow → Stack
@@ -1430,7 +1433,7 @@ docker-compose.yml
 | Cloudinary fallback | Placeholder images when unconfigured | Set Cloudinary env vars |
 | Stripe required for prod payments | mock-pay dev only | Configure Stripe test/live keys |
 | Scheduler interval | State changes may lag during load | Bid validation independently enforces both timestamps |
-| Ending-soon job (5 min) | Notification may fire 0–5 min early | Cron interval trade-off |
+| Ending-soon job (30 seconds) | Very short auctions may close between checks | Opening alerts run during the transition to live |
 | No rate limiting | API vulnerable to abuse | Add express-rate-limit |
 | No bid retraction | Bids are final | By design (auction integrity) |
 | Expert/admin roles not self-registerable | Must be seeded | Admin creates via DB/seed |

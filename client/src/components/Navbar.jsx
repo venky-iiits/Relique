@@ -1,17 +1,11 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useEffect, useState } from 'react';
-import { notificationApi } from '../api/client';
+import { useNotifications } from '../context/NotificationContext';
 
 export function Navbar() {
   const { user, logout, isAuthenticated, hasRole } = useAuth();
   const navigate = useNavigate();
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    notificationApi.getAll().then((d) => setUnreadCount(d.unreadCount)).catch(() => {});
-  }, [isAuthenticated]);
+  const { unreadCount } = useNotifications();
 
   const handleLogout = async () => {
     await logout();
@@ -51,7 +45,7 @@ export function Navbar() {
         <div className="flex items-center gap-4">
           {isAuthenticated ? (
             <>
-              <Link to="/notifications" className="relative text-ink/70 hover:text-gold">
+              <Link aria-label={`Notifications, ${unreadCount} unread`} to="/notifications" className="relative text-ink/70 hover:text-gold">
                 <span className="text-lg">🔔</span>
                 {unreadCount > 0 && (
                   <span className="absolute -right-2 -top-2 flex h-4 w-4 items-center justify-center rounded-full bg-gold text-[10px] text-white">

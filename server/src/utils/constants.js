@@ -17,6 +17,7 @@ export const LISTING_STATUSES = [
 
 export const NOTIFICATION_TYPES = [
   'outbid',
+  'auction_open',
   'auction_ending',
   'auction_won',
   'auction_lost',

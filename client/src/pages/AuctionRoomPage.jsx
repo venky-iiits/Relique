@@ -1,3 +1,4 @@
+import { WatchButton } from '../components/WatchButton';
 import { PrivateLimit } from '../components/PrivateLimit';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
@@ -200,6 +201,7 @@ export function AuctionRoomPage() {
                 </div>
               )}
 
+              {listing && hasRole('buyer', 'seller', 'admin') && <WatchButton key={listing._id} listingId={listing._id} />}
               {/* Bidding Panel */}
               <div className={`rounded-3xl p-8 border shadow-xl transition-colors duration-500 ${isLive ? 'bg-white border-gold/30' : 'bg-[#f4f3f0] border-ink/5'}`}>
                 

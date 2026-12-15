@@ -35,32 +35,18 @@ export function startAuctionJobs() {
   tick();
   cron.schedule('* * * * * *', tick);
 
-  // Every 5 minutes: ending soon notifications
-  cron.schedule('*/5 * * * *', async () => {
-    try {
-      const soon = new Date(Date.now() + 15 * 60 * 1000);
-      const endingSoon = await Auction.find({
-        state: { $in: ['LIVE', 'EXTENDED'] },
-        endTime: { $lte: soon, $gt: new Date() },
-      }).populate('listingId', 'title');
-
-      for (const auction of endingSoon) {
-        const { Watchlist } = await import('../models/Watchlist.js');
-        const watchlists = await Watchlist.find({ $or: [{ auctionIds: auction._id }, { listingIds: auction.listingId?._id }] });
-        for (const wl of watchlists) {
-          await notificationService.notifyOnce({
-            userId: wl.userId,
-            type: 'auction_ending',
-            title: 'Auction ending soon',
-            message: `"${auction.listingId?.title}" ends in less than 15 minutes.`,
-            payload: { auctionId: auction._id },
-          });
-        }
-      }
-    } catch (err) {
-      console.error('Ending soon job error:', err.message);
-    }
-  });
+  const checkAlerts = () => sendEndingAlerts().catch(err => console.error('Ending alerts failed', err.message));
+  checkAlerts();
+  cron.schedule('*/30 * * * * *', checkAlerts);
 
   console.log('Auction background jobs started');
+}
+
+export async function sendEndingAlerts() {
+  const now = new Date();
+  const ending = await Auction.find({
+    state: { $in: ['LIVE', 'EXTENDED'] },
+    endTime: { $lte: new Date(now.getTime() + 15 * 60000), $gt: now },
+  }).populate('listingId', 'title');
+  for (const auction of ending) await notificationService.notifyWatchers(auction, 'auction_ending');
 }
