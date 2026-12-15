@@ -25,6 +25,19 @@ npm run dev
 - **Client:** http://localhost:5173
 - **API:** http://localhost:5000/api/v1/health
 
+## Restart an existing installation
+
+From the repository root, make sure MongoDB is running, then run `npm run dev`. Keep your existing environment files and database. Running `npm run seed` resets demo data.
+
+On macOS with Homebrew MongoDB, if MongoDB is stopped, run `mongod --config "$(brew --prefix)/etc/mongod.conf" --fork`. If macOS is using port 5000, set `PORT=5001` in `server/.env` and use these values in `client/.env` before starting the app.
+
+```dotenv
+VITE_API_URL=http://localhost:5001/api/v1
+VITE_SOCKET_URL=http://localhost:5001
+```
+
+Check http://localhost:5173/api/v1/health for a successful API response through the development proxy. If only the frontend is running, start the API with `npm run dev --prefix server` from the repository root.
+
 ## Local demo mode
 
 Leave the optional Stripe and Cloudinary variables blank. In development, attached listing images are stored in MongoDB and available by their image URL. Use public artwork photos only. Unattached images expire after one day. Supporting documents require Cloudinary. The winner can select **Simulate payment** in Orders when Stripe is unconfigured. Production disables demo images and simulated payment.
