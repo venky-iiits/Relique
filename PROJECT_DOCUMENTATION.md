@@ -1152,7 +1152,7 @@ flowchart TD
 | Service | Purpose | Config | Fallback |
 |---------|---------|--------|----------|
 | **MongoDB** | Primary database | `MONGODB_URI` | Required |
-| **Cloudinary** | Image/document CDN | `CLOUDINARY_*` | Placeholder URLs |
+| **Cloudinary** | Image/document CDN | `CLOUDINARY_*` | Demo images in MongoDB |
 | **Stripe** | Payment processing | `STRIPE_*` | Mock-pay in dev |
 | **Socket.IO** | Real-time (self-hosted) | N/A | REST bid fallback |
 
@@ -1160,7 +1160,7 @@ flowchart TD
 
 - Upload via `multer` (memory storage) → `upload.service.js` → Cloudinary stream
 - Folder prefix: `relique/{folder}`
-- When not configured: returns `placehold.co` placeholder URL (dev-friendly)
+- Without Cloudinary, development uses a separate MongoDB collection for public listing images. Unattached uploads expire in 24 hours. Production uploads and supporting documents require Cloudinary.
 
 ### Stripe Integration
 
@@ -1430,7 +1430,7 @@ docker-compose.yml
 |------------|--------|------------|
 | In-app notifications only | No email/SMS alerts | Poll `/notifications` |
 | Single currency (USD) | No multi-currency | Hardcoded in models |
-| Cloudinary fallback | Placeholder images when unconfigured | Set Cloudinary env vars |
+| Cloudinary fallback | Local images are only served outside production | Set Cloudinary env vars |
 | Stripe required for prod payments | mock-pay dev only | Configure Stripe test/live keys |
 | Scheduler interval | State changes may lag during load | Bid validation independently enforces both timestamps |
 | Ending-soon job (30 seconds) | Very short auctions may close between checks | Opening alerts run during the transition to live |
@@ -1479,7 +1479,7 @@ docker-compose.yml
 | **JWT + HttpOnly refresh cookie** | Dual token | Balance SPA convenience with XSS mitigation |
 | **Cron over setTimeout** | node-cron | Survives server restarts; no in-memory timers lost |
 | **State machine for auctions** | Explicit states + transitions | Clear lifecycle, cron targeting, UI labels |
-| **Cloudinary for media** | CDN + transformations | Offload storage/bandwidth; dev fallback placeholders |
+| **Cloudinary for media** | CDN + transformations | Offload storage/bandwidth; local demo storage |
 | **Stripe Checkout over Elements** | Hosted payment page | Faster MVP, reduced PCI scope |
 | **Audit log on response finish** | Async after 2xx | Only log successful mutations |
 | **Schema stubs for advanced features** | Fields exist but unused | Forward-compatible DB design without MVP complexity |
@@ -1499,7 +1499,7 @@ docker-compose.yml
 | **Embedded provenance events** | Yes | Separate events collection | Always read together; bounded array size |
 | **No Redis for pub/sub** | Yes | Redis adapter for Socket.IO | MVP scale doesn't require multi-instance yet |
 | **No message queue for notifications** | Yes | Bull/BullMQ | Synchronous create is fast enough for MVP volume |
-| **Placeholder images without Cloudinary** | Yes | Fail hard | Developer experience — works out of the box |
+| **Local demo images without Cloudinary** | Yes | Fail hard | Developer experience — works out of the box |
 | **Manual expert valuation** | Yes | ML pricing | Trust and accuracy over automation in art market |
 | **Monolithic server** | Yes | Microservices | Single-process Socket.IO rooms |
 
@@ -1517,7 +1517,7 @@ docker-compose.yml
 | **Seller verification before listing** | `requireVerifiedSeller` middleware prevents unverified submissions |
 | **Reserve price logic** | Checked at close time, not during bidding — standard auction behavior |
 | **Auction close idempotency** | State check prevents double-close; order creation checks existing |
-| **Dev without external services** | Cloudinary placeholders, mock-pay, optional Stripe |
+| **Dev without external services** | MongoDB demo images, mock-pay, optional Stripe |
 
 ---
 

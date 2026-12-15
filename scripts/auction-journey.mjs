@@ -86,6 +86,8 @@ try {
   await seller.getByText('Submit New Item').click();
   await seller.locator('form input').first().fill(title);
   await seller.locator('form textarea').fill('Oil on canvas, signed and dated.');
+  const fixture = await seller.locator('h1').screenshot({ type: 'png' });
+  await seller.locator('input[type=file]').setInputFiles({ name: 'lot.png', mimeType: 'image/png', buffer: fixture });
   await click(seller, 'Submit for Review');
   await visible(seller, title);
   await admin.reload();
@@ -96,6 +98,7 @@ try {
 
   await expert.goto(origin + '/expert/assignments');
   await expert.getByText(title, { exact: true }).click();
+  await expert.locator('img[src*="/demo-images/"]').first().evaluate(img => img.decode());
   await expert.locator('input[type=number]').nth(0).fill('100');
   await expert.locator('input[type=number]').nth(1).fill('200');
   await expert.locator('textarea').first().fill('Stable surface, no repairs.');
@@ -154,6 +157,7 @@ try {
 } finally {
   clearInterval(timer);
   await browser?.close();
+  server?.closeAllConnections();
   await sockets?.close();
   server?.close();
   await mongoose.disconnect();

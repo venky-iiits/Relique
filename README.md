@@ -15,7 +15,7 @@ cp client/.env.example client/.env
 # Start MongoDB (or use Docker)
 docker compose up mongo -d
 
-# Seed demo data
+# Reset example data only in a disposable demo database
 npm run seed
 
 # Start development servers
@@ -24,6 +24,10 @@ npm run dev
 
 - **Client:** http://localhost:5173
 - **API:** http://localhost:5000/api/v1/health
+
+## Local demo mode
+
+Leave the optional Stripe and Cloudinary variables blank. In development, attached listing images are stored in MongoDB and available by their image URL. Use public artwork photos only. Unattached images expire after one day. Supporting documents require Cloudinary. The winner can select **Simulate payment** in Orders when Stripe is unconfigured. Production disables demo images and simulated payment.
 
 ## Demo Accounts
 

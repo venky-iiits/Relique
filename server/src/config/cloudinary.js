@@ -1,7 +1,7 @@
 import { v2 as cloudinary } from 'cloudinary';
 import { env } from './env.js';
 
-if (env.cloudinary.cloudName) {
+if (isCloudinaryConfigured()) {
   cloudinary.config({
     cloud_name: env.cloudinary.cloudName,
     api_key: env.cloudinary.apiKey,
@@ -12,5 +12,5 @@ if (env.cloudinary.cloudName) {
 export { cloudinary };
 
 export function isCloudinaryConfigured() {
-  return Boolean(env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret);
+  return Object.values(env.cloudinary).every(value => value && !value.startsWith('your_'));
 }

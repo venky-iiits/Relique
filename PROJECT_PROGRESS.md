@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Optional provider settings now default to blank. The four-role browser test uploads a PNG in demo mode and checks that the expert can decode the saved image. Only verified sellers or admins can upload, and listing attachments are locked during review.
+
 - Added `npm run test:journey` for the complete four-role workflow in Chrome, including negotiation, timed opening and closing, proxy bidding, a single invoice and simulated checkout. Fixed the first-visit session check to return 401 when no refresh token exists.
 
 - Watchlists now follow items into scheduled auctions and link directly to their rooms. In-app alerts cover opening and the last 15 minutes, with a live unread count. Two Chrome sessions verified recipient isolation, duplicate prevention, navigation and removal.

@@ -100,7 +100,7 @@ export function SellerSubmitPage() {
 
         <div>
           <label className="text-sm text-muted">Images</label>
-          <input type="file" multiple accept="image/*" onChange={handleImageChange} className="mt-1 w-full" />
+          <input type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleImageChange} className="mt-1 w-full" />
           {images.length > 0 && (
             <div className="mt-2 flex gap-2">
               {images.map((src, i) => (

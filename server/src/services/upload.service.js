@@ -3,10 +3,7 @@ import { AppError } from '../utils/AppError.js';
 
 export async function uploadToCloudinary(buffer, folder, resourceType = 'image') {
   if (!isCloudinaryConfigured()) {
-    return {
-      url: `https://placehold.co/600x400?text=Relique`,
-      publicId: `local/${Date.now()}`,
-    };
+    throw new AppError('Cloudinary is required for this upload', 503, 'STORAGE_UNAVAILABLE');
   }
 
   return new Promise((resolve, reject) => {
