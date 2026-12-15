@@ -88,6 +88,10 @@ try {
   await seller.locator('form textarea').fill('Oil on canvas, signed and dated.');
   const fixture = await seller.locator('h1').screenshot({ type: 'png' });
   await seller.locator('input[type=file]').setInputFiles({ name: 'lot.png', mimeType: 'image/png', buffer: fixture });
+  await click(seller, 'Save draft');
+  await seller.getByText('Resume draft', { exact: true }).click();
+  await seller.locator('img[alt="Saved listing"]').first().evaluate(img => img.decode());
+  assert.equal(await seller.locator('form input').first().inputValue(), title);
   await click(seller, 'Submit for Review');
   await visible(seller, title);
   await admin.reload();

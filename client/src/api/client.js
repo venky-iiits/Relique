@@ -81,6 +81,7 @@ export const listingApi = {
   create: (data) => api.post('/listings', data),
   update: (id, data) => api.patch(`/listings/${id}`, data),
   submit: (id) => api.post(`/listings/${id}/submit`),
+  relist: id => api.post(`/listings/${id}/relist`),
 };
 
 export const auctionApi = {

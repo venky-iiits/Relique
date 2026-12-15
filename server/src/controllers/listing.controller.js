@@ -13,24 +13,38 @@ export const createListing = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, listing });
 });
 
-export const updateListing = asyncHandler(async (req, res) => {
-  const listing = await Listing.findById(req.params.id);
-  if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
-  if (listing.sellerId.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-    throw new AppError('Not authorized', 403, 'FORBIDDEN');
-  }
-  if (!['draft','rejected'].includes(listing.status)) throw new AppError('Listing locked for review', 409, 'INVALID_STATUS');
-  Object.assign(listing, editableFields(req.body));
-  await listing.save();
+export const relist = asyncHandler(async (req, res) => {
+  const source = await Listing.findOne({ _id: req.params.id, sellerId: req.user._id, status: 'unsold' });
+  if (!source) throw new AppError('Only your unsold items can be relisted', 409, 'NOT_RELISTABLE');
+  const fields = editableFields(source.toObject());
+  // A successor gets a new review and auction. The original lot stays intact.
+  const listing = await Listing.findOneAndUpdate({ relistedFrom: source._id }, {
+    $setOnInsert: { ...fields, sellerId: source.sellerId, images: source.images, status: 'draft' },
+  }, { upsert: true, returnDocument: 'after', runValidators: true });
   res.json({ success: true, listing });
 });
+
+export const updateListing = asyncHandler(async (req, res) => {
+  const filter = { _id: req.params.id, status: { $in: ['draft','rejected'] } };
+  if (req.user.role !== 'admin') filter.sellerId = req.user._id;
+  const listing = await Listing.findOneAndUpdate(filter, { $set: editableFields(req.body) },
+    { returnDocument: 'after', runValidators: true });
+  if (!listing) throw new AppError('Listing unavailable for editing', 409, 'INVALID_STATUS');
+  res.json({ success: true, listing });
+});
+
+const publicStates = ['approved', 'in_auction', 'sold', 'unsold'];
 
 export const getListing = asyncHandler(async (req, res) => {
   const listing = await Listing.findById(req.params.id)
     .populate('sellerId', 'profile.firstName profile.lastName sellerVerification.status')
     .populate('assignedExpertId', 'profile email')
     .populate('documents');
-  if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
+  const reviewer = req.user && (req.user.role === 'admin' || listing?.sellerId?.id === req.user.id ||
+    listing?.assignedExpertId?.id === req.user.id);
+  if (!listing || (!publicStates.includes(listing.status) && !reviewer)) {
+    throw new AppError('Listing not found', 404, 'NOT_FOUND');
+  }
   res.json({ success: true, listing });
 });
 
@@ -40,6 +54,7 @@ export const getListings = asyncHandler(async (req, res) => {
 
   if (category) filter.category = category;
   if (era) filter.era = new RegExp(era, 'i');
+  if (status && !publicStates.includes(status)) throw new AppError('Invalid public status', 400, 'INVALID_STATUS');
   if (status) filter.status = status;
   else filter.status = { $in: ['approved', 'in_auction', 'sold'] };
 
@@ -71,15 +86,13 @@ export const getMyListings = asyncHandler(async (req, res) => {
 });
 
 export const submitListing = asyncHandler(async (req, res) => {
-  const listing = await Listing.findById(req.params.id);
-  if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
-  if (listing.sellerId.toString() !== req.user._id.toString()) {
-    throw new AppError('Not authorized', 403, 'FORBIDDEN');
-  }
-  if (!['draft','rejected'].includes(listing.status)) throw new AppError('Already submitted', 409, 'INVALID_STATUS');
-  listing.rejectionReason = undefined;
-  listing.status = 'submitted';
-  await listing.save();
+  const listing = await Listing.findOneAndUpdate({
+    _id: req.params.id, sellerId: req.user._id, status: { $in: ['draft','rejected'] },
+  }, {
+    $set: { status: 'submitted' },
+    $unset: { rejectionReason: 1, assignedExpertId: 1, terms: 1, estimatedValue: 1 },
+  }, { returnDocument: 'after' });
+  if (!listing) throw new AppError('Listing unavailable for submission', 409, 'INVALID_STATUS');
   res.json({ success: true, listing });
 });
 

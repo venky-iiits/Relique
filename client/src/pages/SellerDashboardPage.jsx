@@ -1,14 +1,31 @@
 import { ValuationTerms } from '../components/ValuationTerms';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { listingApi, valuationApi } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { formatDate } from '../utils/formatters';
 
 export function SellerDashboardPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const verified = user.sellerVerification?.status === 'verified';
   const [listings, setListings] = useState([]);
 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+
+  async function relist(id) {
+    setBusy(true);
+    try {
+      const { listing } = await listingApi.relist(id);
+      if (['draft', 'rejected'].includes(listing.status)) navigate('/seller/edit/' + listing._id);
+      else setMessage('You already started a new sale for this item.');
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function respond(id, data) {
     setBusy(true);
@@ -45,9 +62,9 @@ export function SellerDashboardPage() {
           <h1 className="font-serif text-3xl">Seller Dashboard</h1>
           <p className="mt-2 text-muted">Manage your submissions</p>
         </div>
-        <Link to="/seller/submit" className="rounded bg-ink px-4 py-2 text-white hover:bg-ink/90">
+        {verified ? <Link to="/seller/submit" className="rounded bg-ink px-4 py-2 text-white hover:bg-ink/90">
           Submit New Item
-        </Link>
+        </Link> : <Link to="/profile" className="underline">Check seller verification</Link>}
       </div>
 
       {message && <p role="status" className="mt-5">{message}</p>}
@@ -64,18 +81,25 @@ export function SellerDashboardPage() {
               <th className="px-4 py-3">Title</th>
               <th className="px-4 py-3">Category</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Submitted</th>
+              <th className="px-4 py-3">Created</th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ink/10">
             {listings.map((l) => (
               <tr key={l._id}>
-                <td className="px-4 py-3 font-medium">{l.title}</td>
+                <td className="px-4 py-3 font-medium">{l.title}
+                  {l.relistedFrom && <Link className="block text-xs underline" to={`/listings/${l.relistedFrom}`}>Previous lot</Link>}
+                  {l.rejectionReason && <p className="mt-1 text-sm text-red-700">{l.rejectionReason}</p>}
+                </td>
                 <td className="px-4 py-3 capitalize">{l.category}</td>
                 <td className={`px-4 py-3 capitalize ${statusColor(l.status)}`}>{l.status.replace(/_/g, ' ')}</td>
                 <td className="px-4 py-3 text-muted">{formatDate(l.createdAt)}</td>
                 <td className="px-4 py-3">
+                  {verified && ['draft','rejected'].includes(l.status) &&
+                    <Link className="mr-3 underline" to={`/seller/edit/${l._id}`}>{l.status === 'draft' ? 'Resume draft' : 'Revise and resubmit'}</Link>}
+                  {verified && l.status === 'unsold' && !listings.some(row => row.relistedFrom === l._id) &&
+                    <button disabled={busy} onClick={() => relist(l._id)} className="mr-3 underline">Relist item</button>}
                   <Link to={`/listings/${l._id}`} className="text-gold hover:underline">View</Link>
                 </td>
               </tr>

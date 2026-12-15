@@ -43,6 +43,7 @@ const listingSchema = new mongoose.Schema(
     },
     assignedExpertId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     rejectionReason: String,
+    relistedFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'Listing', unique: true, sparse: true },
     // Newest first. Only the seller and admin dashboards request this field.
     terms: {
       select: false,

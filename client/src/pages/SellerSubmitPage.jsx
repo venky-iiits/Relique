@@ -1,10 +1,24 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { listingApi, uploadApi } from '../api/client';
 import { CATEGORIES } from '../utils/formatters';
 
 export function SellerSubmitPage() {
   const navigate = useNavigate();
+  const { id } = useParams();
+  const [draftId, setDraftId] = useState(id);
+  const [existing, setExisting] = useState(null);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    listingApi.getOne(id).then(({ listing }) => {
+      if (!active) return;
+      if (!['draft', 'rejected'].includes(listing.status)) throw new Error('This item is no longer editable.');
+      setForm(prev => Object.fromEntries(Object.keys(prev).map(key => [key, listing[key] ?? ''])));
+      setExisting(listing);
+    }).catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [id]);
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -21,27 +35,34 @@ export function SellerSubmitPage() {
   const handleImageChange = (e) => {
     const files = Array.from(e.target.files);
     setImageFiles(files);
-    setImages(files.map((f) => URL.createObjectURL(f)));
+    setImages(files.map(file => URL.createObjectURL(file)));
   };
+
+  useEffect(() => () => images.forEach(url => URL.revokeObjectURL(url)), [images]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const { listing } = await listingApi.create(form);
+      const saveOnly = e.nativeEvent.submitter?.value === 'save';
+      const { listing } = draftId ? await listingApi.update(draftId, form) : await listingApi.create(form);
+      setDraftId(listing._id);
 
       if (imageFiles.length) {
         const uploaded = await uploadApi.images(imageFiles);
         const imageData = uploaded.files.map((f, i) => ({
           url: f.url,
           publicId: f.publicId,
-          isPrimary: i === 0,
+          isPrimary: !listing.images?.length && i === 0,
         }));
-        await uploadApi.attachImages(listing._id, imageData);
+        const saved = await uploadApi.attachImages(listing._id, imageData);
+        setExisting(saved.listing);
+        setImageFiles([]);
+        setImages([]);
       }
 
-      await listingApi.submit(listing._id);
+      if (!saveOnly) await listingApi.submit(listing._id);
       navigate('/seller/dashboard');
     } catch (err) {
       setError(err.message);
@@ -50,9 +71,13 @@ export function SellerSubmitPage() {
     }
   };
 
+  if (id && !existing) return <p className="p-8">{error || 'Loading draft…'}</p>;
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-12">
-      <h1 className="font-serif text-3xl">Submit Item</h1>
+      <h1 className="font-serif text-3xl">{id ? 'Revise item' : 'Submit Item'}</h1>
+      {existing?.rejectionReason && <p className="mt-4 text-red-700">Review feedback · {existing.rejectionReason}</p>}
+      {existing?.relistedFrom && <p className="mt-4">This new lot will go through expert review and price approval again. The previous auction stays unchanged.</p>}
       <p className="mt-2 text-muted">Provide details and evidence for admin review</p>
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-6">
@@ -100,6 +125,9 @@ export function SellerSubmitPage() {
 
         <div>
           <label className="text-sm text-muted">Images</label>
+          {existing?.images?.length > 0 && <div className="my-2 flex flex-wrap gap-2">
+            {existing.images.map(image => <img key={image._id} src={image.url} alt="Saved listing" className="h-20 w-20 rounded object-cover" />)}
+          </div>}
           <input type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleImageChange} className="mt-1 w-full" />
           {images.length > 0 && (
             <div className="mt-2 flex gap-2">
@@ -110,7 +138,8 @@ export function SellerSubmitPage() {
           )}
         </div>
 
-        <button type="submit" disabled={loading} className="w-full rounded bg-ink py-3 text-white hover:bg-ink/90 disabled:opacity-50">
+        <button type="submit" value="save" disabled={loading} className="w-full rounded border py-3">Save draft</button>
+        <button type="submit" value="submit" disabled={loading} className="w-full rounded bg-ink py-3 text-white hover:bg-ink/90 disabled:opacity-50">
           {loading ? 'Submitting...' : 'Submit for Review'}
         </button>
       </form>

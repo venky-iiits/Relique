@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Sellers can resume drafts, revise rejected submissions and relist unsold lots. All 35 server tests passed, including concurrent relisting and access checks. The four-role Chrome journey verified draft recovery with a photo through simulated payment.
+
 - Optional provider settings now default to blank. The four-role browser test uploads a PNG in demo mode and checks that the expert can decode the saved image. Only verified sellers or admins can upload, and listing attachments are locked during review.
 
 - Added `npm run test:journey` for the complete four-role workflow in Chrome, including negotiation, timed opening and closing, proxy bidding, a single invoice and simulated checkout. Fixed the first-visit session check to return 401 when no refresh token exists.

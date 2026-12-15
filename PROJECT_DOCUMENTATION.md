@@ -276,6 +276,10 @@ sequenceDiagram
 
 The first offer uses the lower USD estimate as the reserve and half that estimate, rounded up to cents, as the opening bid. Both sides can propose different prices without changing the expert report. Each response references the latest terms entry by its `_id` in `revision`. A stale response returns 409. A seller may withdraw while reviewing an offer or waiting for an admin reply. Admins must send even an unchanged seller request back for explicit acceptance. Only the seller and admin dashboards receive negotiation history. Older listings without recorded consent require a fresh expert review before scheduling.
 
+Sellers can save drafts and resume them from the dashboard. They can also correct rejected listings. Resubmission clears the previous expert assignment, rejection reason, estimate and terms, then locks edits during review.
+
+A verified seller can use `POST /listings/:id/relist` on their own unsold item. Repeated requests return the same successor listing. The new draft starts with the item details and photos. The original auction and bid history stay intact. Documents, provenance, valuation, approvals and bids do not carry over. The new listing needs fresh review and seller consent.
+
 ### 8.3 Expert Valuation Workflow
 
 | Step | Frontend | API | Result |
