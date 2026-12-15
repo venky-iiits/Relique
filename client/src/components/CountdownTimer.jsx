@@ -35,7 +35,7 @@ export function CountdownTimer({ endTime, serverNow, upcoming = false }) {
 
   return (
     <div className={`rounded-lg border p-4 text-center ${urgent ? 'border-red-300 bg-red-50' : 'border-gold/30 bg-gold/5'}`}>
-      <p className="text-xs uppercase tracking-widest text-muted">{upcoming ? 'Bidding opens in' : 'Time remaining'}</p>
+      <p className="text-xs uppercase tracking-widest text-ink/70">{upcoming ? 'Bidding opens in' : 'Time remaining'}</p>
       <p className={`mt-2 font-serif text-3xl tabular-nums ${urgent ? 'text-red-600' : 'text-ink'}`}>
         {remaining.total <= 0 ? (upcoming ? 'Opening…' : 'Ended') : `${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`}
       </p>

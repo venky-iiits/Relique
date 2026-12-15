@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { valuationApi } from '../api/client';
-import { getPrimaryImage } from '../utils/formatters';
+import { getPrimaryImage, replaceFailedImage } from '../utils/formatters';
 
 export function ExpertAssignmentsPage() {
   const [listings, setListings] = useState([]);
@@ -54,7 +54,7 @@ export function ExpertAssignmentsPage() {
               onClick={() => setSelected(l)}
               className={`flex cursor-pointer gap-4 rounded-lg border p-4 transition ${selected?._id === l._id ? 'border-gold bg-gold/5' : 'border-ink/10 bg-white hover:border-gold/50'}`}
             >
-              <img src={getPrimaryImage(l)} alt="" className="h-20 w-20 rounded object-cover" />
+              <img onError={replaceFailedImage} src={getPrimaryImage(l)} alt="" className="h-20 w-20 rounded object-cover" />
               <div>
                 <h3 className="font-medium">{l.title}</h3>
                 <p className="text-sm capitalize text-muted">{l.category} · {l.era}</p>

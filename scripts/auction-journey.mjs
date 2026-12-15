@@ -135,10 +135,17 @@ try {
   await click(admin, 'Create and schedule');
   await visible(admin, 'Schedule published.');
   timer = setInterval(() => runAuctionCycle().catch(err => failures.push(err.message)), 500);
-  await buyer.goto(origin + '/auctions');
+  await buyer.setViewportSize({ width: 375, height: 812 });
+  await click(buyer, 'Menu');
+  await buyer.locator('nav a[href="/auctions"]').click();
+  await buyer.waitForURL(origin + '/auctions');
+  const fitsPhone = async () => assert.ok(await buyer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await fitsPhone();
   await buyer.getByText('Upcoming', { exact: false }).first().click();
   await buyer.getByText(title, { exact: true }).click();
+  await visible(buyer, 'Opening price');
   await buyer.getByLabel('Bid automatically').check();
+  await fitsPhone();
   await buyer.getByLabel('Private maximum (USD)').fill('180');
   await click(buyer, 'Set maximum');
   await visible(buyer, 'You are the highest bidder.');
@@ -156,6 +163,15 @@ try {
   assert.equal(orders[0].amount, 110);
   assert.equal(orders[0].status, 'completed');
   assert.equal((await Auction.findById(orders[0].auctionId)).state, 'COMPLETED');
+  await buyer.goto(origin + '/');
+  await buyer.getByText('View Past Auctions', { exact: true }).click();
+  await buyer.getByText(title, { exact: true }).click();
+  await visible(buyer, 'Final price');
+  await visible(buyer, 'View invoice');
+  await fitsPhone();
+  assert.equal(await buyer.getByText('Time remaining').count(), 0);
+  assert.equal(await buyer.getByLabel('Bid automatically').count(), 0);
+  console.log('PASS mobile menu, live bidding layout and completed auction results');
   assert.deepEqual(failures, []);
   console.log('PASS timed close, one invoice at the agreed reserve, demo payment and both order views');
 } finally {

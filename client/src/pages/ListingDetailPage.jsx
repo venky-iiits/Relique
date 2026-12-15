@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { listingApi, auctionApi, provenanceApi, valuationApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { formatCurrency, getPrimaryImage, AUCTION_STATE_LABELS } from '../utils/formatters';
+import { auctionPriceLabel, formatCurrency, getPrimaryImage, replaceFailedImage, AUCTION_STATE_LABELS } from '../utils/formatters';
 import { ProvenanceTimeline } from '../components/ProvenanceTimeline';
 
 export function ListingDetailPage() {
@@ -15,18 +15,34 @@ export function ListingDetailPage() {
   const [valuation, setValuation] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const [photo, setPhoto] = useState(null);
+
   useEffect(() => {
+    let active = true;
     setLoading(true);
+    setPhoto(null);
     Promise.all([
-      listingApi.getOne(id).then((d) => setListing(d.listing)).catch(console.error),
-      provenanceApi.get(id).then((d) => setProvenance(d.record || { events: [] })).catch(() => {}),
-      valuationApi.getByListing(id).then((d) => setValuation(d.valuation)).catch(() => {}),
-      auctionApi.getAll({ listingId: id }).then((d) => {
-        const a = d.auctions?.find((au) => au.listingId?._id === id || au.listingId === id);
-        setAuction(a || null);
-      }).catch(() => {}),
-    ]).finally(() => setLoading(false));
+      listingApi.getOne(id),
+      provenanceApi.get(id).catch(() => null),
+      valuationApi.getByListing(id).catch(() => null),
+      auctionApi.getAll({ listingId: id }).catch(() => null),
+    ]).then(([item, history, estimate, rooms]) => {
+      if (!active) return;
+      setListing(item.listing);
+      setProvenance(history?.record || { events: [] });
+      setValuation(estimate?.valuation);
+      setAuction(rooms?.auctions?.[0] || null);
+    }).catch(() => { if (active) setListing(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [id, isAuthenticated]);
+
+  if (!loading && !listing) return (
+    <div role="alert" className="p-12 text-center">
+      <h1 className="mb-4 font-serif text-3xl">Listing unavailable</h1>
+      <Link className="underline" to="/browse">Browse collection</Link>
+    </div>
+  );
 
   if (loading || !listing) return (
     <div className="flex h-[50vh] items-center justify-center">
@@ -49,14 +65,15 @@ export function ListingDetailPage() {
         {/* Left Column: Image Gallery (Editorial Style) */}
         <div className="w-full lg:w-[60%] flex flex-col gap-6">
           <div className="overflow-hidden rounded-3xl bg-ink/5 border border-ink/5 shadow-sm">
-            <img src={getPrimaryImage(listing)} alt={listing.title} className="w-full h-auto object-cover max-h-[75vh]" />
+            <img onError={replaceFailedImage} src={photo || getPrimaryImage(listing)} alt={listing.title} className="w-full h-auto object-cover max-h-[75vh]" />
           </div>
           {listing.images?.length > 1 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {listing.images.map((img) => (
-                <div key={img._id || img.url} className="aspect-square overflow-hidden rounded-2xl bg-ink/5 border border-ink/5 hover:opacity-90 transition-opacity cursor-pointer">
-                  <img src={img.url} alt="" className="h-full w-full object-cover" />
-                </div>
+              {listing.images.map((img, index) => (
+                <button type="button" key={img._id || img.url} onClick={() => setPhoto(img.url)}
+                  aria-label={`Show photo ${index + 1}`} aria-pressed={(photo || getPrimaryImage(listing)) === img.url} className="aspect-square overflow-hidden rounded-2xl bg-ink/5 border border-ink/5 hover:opacity-90 transition-opacity cursor-pointer">
+                  <img onError={replaceFailedImage} src={img.url} alt="" className="h-full w-full object-cover" />
+                </button>
               ))}
             </div>
           )}
@@ -107,8 +124,8 @@ export function ListingDetailPage() {
                     {['LIVE', 'EXTENDED'].includes(auction.state) && <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse"></span>}
                     {AUCTION_STATE_LABELS[auction.state]}
                   </span>
-                  <p className="mt-4 text-sm font-medium text-ink/60">Current Bid</p>
-                  <p className="font-serif text-5xl text-gold mt-1">{formatCurrency(auction.currentBid || auction.startPrice)}</p>
+                  <p className="mt-4 text-sm font-medium text-ink/60">{auctionPriceLabel(auction)}</p>
+                  <p className="font-serif text-3xl sm:text-5xl text-gold mt-1 break-all">{formatCurrency(auction.winningBid ?? (auction.bidCount ? auction.currentBid : auction.startPrice))}</p>
                 </div>
                 
                 <Link to={`/auctions/${auction._id}`} className="block w-full rounded-full bg-ink py-4 text-center text-sm font-semibold tracking-wide text-white hover:bg-ink/90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5">

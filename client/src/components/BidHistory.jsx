@@ -1,8 +1,8 @@
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 
-export function BidHistory({ bids }) {
+export function BidHistory({ bids, live }) {
   if (!bids?.length) {
-    return <p className="text-sm text-muted">No bids yet. Be the first to bid.</p>;
+    return <p className="text-sm text-muted">{live ? 'No bids yet.' : 'No bids recorded.'}</p>;
   }
 
   return (
@@ -18,7 +18,7 @@ export function BidHistory({ bids }) {
           </div>
           <div className="text-right">
             <p className="font-medium text-gold">{formatCurrency(bid.amount)}</p>
-            {bid.isWinning && <span className="text-xs text-green-600">Leading</span>}
+            {live && bid.isWinning && <span className="text-xs text-green-600">Leading</span>}
           </div>
         </div>
       ))}

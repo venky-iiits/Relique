@@ -30,9 +30,24 @@ export function getTimeRemaining(endTime) {
   return { hours, minutes, seconds, total: diff };
 }
 
+const demoArt = {
+  ceramics: '/demo/vase.svg',
+  painting: '/demo/landscape.svg',
+  furniture: '/demo/desk.svg',
+  jewelry: '/demo/brooch.svg',
+  sculpture: '/demo/bust.svg',
+};
+
+export function replaceFailedImage(event) {
+  const image = event.currentTarget;
+  if (image.getAttribute('src') !== '/no-photo.svg') image.src = '/no-photo.svg';
+}
+
 export function getPrimaryImage(listing) {
   const primary = listing?.images?.find((img) => img.isPrimary);
-  return primary?.url || listing?.images?.[0]?.url || 'https://placehold.co/600x400?text=Relique';
+  const url = primary?.url || listing?.images?.[0]?.url;
+  if (url?.startsWith('https://placehold.co/')) return demoArt[listing.category] || '/no-photo.svg';
+  return url || '/no-photo.svg';
 }
 
 export const CATEGORIES = [
@@ -58,3 +73,9 @@ export const AUCTION_STATE_LABELS = {
   FULFILLMENT: 'Fulfillment',
   COMPLETED: 'Completed',
 };
+
+export function auctionPriceLabel(auction) {
+  if (['SOLD', 'PAYMENT_PENDING', 'PAID', 'FULFILLMENT', 'COMPLETED'].includes(auction.state)) return 'Final price';
+  if (!auction.bidCount) return 'Opening price';
+  return ['LIVE', 'EXTENDED'].includes(auction.state) ? 'Current bid' : 'Highest bid';
+}

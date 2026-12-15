@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450">
+  <rect width="600" height="450" fill="#253c3f"/>
+  <g fill="none" stroke="#dcc18b" stroke-width="6">
+    <path d="M85 225 300 99l215 126-215 126ZM125 225l175-99 175 99-175 99ZM92 225h417M300 100v250"/>
+    <path fill="#32756f" d="m224 225 76-96 76 96-76 96Z"/>
+    <path fill="#eff0d6" d="m257 225 43-54 43 54-43 54ZM132 225l30-25 30 25-30 25ZM408 225l30-25 30 25-30 25Z"/>
+    <path stroke-width="3" d="M300 171v108m-43-54h86"/>
+  </g>
+</svg>

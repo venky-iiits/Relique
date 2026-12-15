@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { auctionApi } from '../api/client';
+import { auctionApi, listingApi } from '../api/client';
 import { ListingCard } from '../components/ListingCard';
 import { Link } from 'react-router-dom';
 
 export function HomePage() {
+  const [status, setStatus] = useState('loading');
   const [liveAuctions, setLiveAuctions] = useState([]);
   const [upcoming, setUpcoming] = useState([]);
   const [listings, setListings] = useState([]);
@@ -12,12 +13,13 @@ export function HomePage() {
     Promise.all([
       auctionApi.getAll({ state: 'live', limit: 4 }),
       auctionApi.getAll({ state: 'upcoming', limit: 4 }),
-      import('../api/client').then(({ listingApi }) => listingApi.getAll({ limit: 4 })),
+      listingApi.getAll({ limit: 4 }),
     ]).then(([live, up, list]) => {
       setLiveAuctions(live.auctions || []);
       setUpcoming(up.auctions || []);
       setListings(list.listings || []);
-    }).catch(console.error);
+      setStatus('ready');
+    }).catch(() => setStatus('failed'));
   }, []);
 
   return (
@@ -40,8 +42,8 @@ export function HomePage() {
             Discover and bid on authenticated masterpieces and rare antiquities. Experience real-time auctions backed by verified provenance.
           </p>
           <div className="mt-12 flex flex-col items-center justify-center gap-5 sm:flex-row">
-            <Link to="/auctions" className="w-full sm:w-auto rounded-full bg-gold px-8 py-4 text-sm font-medium tracking-wide text-ink transition-all hover:bg-white hover:shadow-[0_0_40px_rgba(212,175,55,0.3)]">
-              View Live Auctions
+            <Link to={liveAuctions.length || status !== 'ready' ? '/auctions' : upcoming.length ? '/auctions?state=upcoming' : '/auctions?state=ended'} className="w-full sm:w-auto rounded-full bg-gold px-8 py-4 text-sm font-medium tracking-wide text-ink transition-all hover:bg-white hover:shadow-[0_0_40px_rgba(212,175,55,0.3)]">
+              {status !== 'ready' ? 'View Auctions' : liveAuctions.length ? 'View Live Auctions' : upcoming.length ? 'View Upcoming Auctions' : 'View Past Auctions'}
             </Link>
             <Link to="/browse" className="w-full sm:w-auto rounded-full border border-cream/20 bg-white/5 px-8 py-4 text-sm font-medium tracking-wide text-cream backdrop-blur-md transition-all hover:bg-white/10 hover:border-cream/40">
               Browse Collection
@@ -50,6 +52,9 @@ export function HomePage() {
         </div>
       </section>
 
+      {status !== 'ready' ? (
+        <p role="status" className="p-12 text-center">{status === 'failed' ? 'Could not load the collection. Please refresh to try again.' : 'Loading collection…'}</p>
+      ) : <>
       {/* Live Auctions */}
       {liveAuctions.length > 0 && (
         <section className="bg-[#FAFAFA] px-4 py-24">
@@ -121,6 +126,7 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      </>}
     </div>
   );
 }

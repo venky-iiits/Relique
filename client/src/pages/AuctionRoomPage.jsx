@@ -7,10 +7,15 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { CountdownTimer } from '../components/CountdownTimer';
 import { BidHistory } from '../components/BidHistory';
-import { formatCurrency, getPrimaryImage, AUCTION_STATE_LABELS } from '../utils/formatters';
+import { auctionPriceLabel, formatCurrency, getPrimaryImage, replaceFailedImage, AUCTION_STATE_LABELS } from '../utils/formatters';
 
 export function AuctionRoomPage() {
   const { id } = useParams();
+  return <AuctionRoom key={id} id={id} />;
+}
+
+function AuctionRoom({ id }) {
+  const [unavailable, setUnavailable] = useState(false);
   const { user, isAuthenticated, hasRole } = useAuth();
   const { joinAuction, placeBid, connected } = useSocket();
   const [auction, setAuction] = useState(null);
@@ -55,10 +60,11 @@ export function AuctionRoomPage() {
     setProxy(false);
     setError('');
     setReceipt('');
-    loadAuction().catch(console.error);
+    loadAuction().catch(() => setUnavailable(true));
   }, [loadAuction]);
 
   useEffect(() => {
+    if (unavailable && !auction) return;
     if (!connected) {
       if (auction && !['LIVE', 'EXTENDED', 'SCHEDULED'].includes(auction.state)) return;
       const timer = setInterval(() => loadAuction().catch(console.error), 5000);
@@ -81,7 +87,7 @@ export function AuctionRoomPage() {
         loadAuction().catch(console.error);
       },
     });
-  }, [id, joinAuction, loadAuction, connected, applySnapshot, auction?.state]);
+  }, [id, joinAuction, loadAuction, connected, applySnapshot, auction?.state, unavailable]);
 
   useEffect(() => {
     if (!auction || !['SCHEDULED', 'LIVE', 'EXTENDED'].includes(auction.state)) return;
@@ -123,11 +129,17 @@ export function AuctionRoomPage() {
     setBidAmount(String(Math.round((minNextBid + increment) * 100) / 100));
   };
 
+  if (!auction && unavailable) return (
+    <div role="alert" className="p-12 text-center">
+      <h1 className="mb-4 font-serif text-3xl">Auction unavailable</h1>
+      <Link className="underline" to="/auctions">Browse auctions</Link>
+    </div>
+  );
   if (!auction) return (
     <div className="flex h-[80vh] items-center justify-center">
       <div className="flex flex-col items-center">
         <div className="h-12 w-12 animate-spin rounded-full border-2 border-gold border-t-transparent"></div>
-        <p className="mt-4 font-serif text-xl text-ink">Connecting to live auction...</p>
+        <p className="mt-4 font-serif text-xl text-ink">Loading auction…</p>
       </div>
     </div>
   );
@@ -135,7 +147,7 @@ export function AuctionRoomPage() {
   const listing = auction.listingId;
   const isLive = ['LIVE', 'EXTENDED'].includes(auction.state);
   const upcoming = auction.state === 'SCHEDULED';
-  const ended = result || (['UNSOLD', 'PAYMENT_PENDING', 'COMPLETED', 'PAID'].includes(auction.state) && {
+  const ended = result || (['UNSOLD', 'PAYMENT_PENDING', 'COMPLETED', 'PAID', 'SOLD', 'FULFILLMENT'].includes(auction.state) && {
     sold: auction.state !== 'UNSOLD', winnerId: auction.winnerId?._id || auction.winnerId,
     finalPrice: auction.winningBid ?? auction.currentBid,
   });
@@ -152,15 +164,15 @@ export function AuctionRoomPage() {
           <span>/</span>
           <Link to={`/listings/${listing?._id}`} className="hover:text-gold transition-colors">Lot #{listing?._id?.slice(-4)}</Link>
           <span>/</span>
-          <span className="text-gold">Live Room</span>
+          <span className="text-gold">{ended ? 'Results' : upcoming ? 'Upcoming' : 'Live room'}</span>
         </div>
 
-        <div className="grid gap-10 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
           
           {/* Left Column: Image & Info */}
           <div className="lg:col-span-7 flex flex-col gap-8">
             <div className="relative overflow-hidden rounded-3xl bg-ink/5 border border-ink/10 shadow-[0_20px_50px_rgb(0,0,0,0.05)]">
-              <img src={getPrimaryImage(listing)} alt={listing?.title} className="w-full object-cover max-h-[65vh]" />
+              <img onError={replaceFailedImage} src={getPrimaryImage(listing)} alt={listing?.title} className="w-full object-cover max-h-[65vh]" />
               <div className="absolute top-4 left-4">
                 <span className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold uppercase tracking-widest backdrop-blur-md shadow-lg ${isLive ? 'bg-white/90 text-red-600' : 'bg-ink/80 text-white'}`}>
                   {isLive && <span className="h-2 w-2 rounded-full bg-red-600 animate-pulse"></span>}
@@ -178,8 +190,8 @@ export function AuctionRoomPage() {
             </div>
 
             <div className="rounded-3xl bg-white p-8 border border-ink/5 shadow-sm">
-              <h2 className="font-serif text-2xl text-ink mb-6">Live Activity</h2>
-              <BidHistory bids={bidHistory} />
+              <h2 className="font-serif text-2xl text-ink mb-6">{isLive && !ended ? 'Live activity' : 'Bid history'}</h2>
+              <BidHistory bids={bidHistory} live={isLive && !ended} />
             </div>
           </div>
 
@@ -188,9 +200,9 @@ export function AuctionRoomPage() {
             <div className="sticky top-28 space-y-6">
               
               {/* Timer */}
-              <div className="rounded-3xl bg-ink text-white p-8 shadow-2xl">
+              {!ended && <div className="rounded-3xl bg-white p-4 shadow-sm">
                 <CountdownTimer upcoming={upcoming} endTime={upcoming ? auction.startTime : auction.endTime} serverNow={serverNow} />
-              </div>
+              </div>}
 
               {(upcoming || isLive) && auction.advancedFeatures?.antiSnipingEnabled && (
                 <div role="status" className="rounded-xl border border-gold/30 bg-gold/5 p-4 text-sm">
@@ -203,18 +215,18 @@ export function AuctionRoomPage() {
 
               {listing && hasRole('buyer', 'seller', 'admin') && <WatchButton key={listing._id} listingId={listing._id} />}
               {/* Bidding Panel */}
-              <div className={`rounded-3xl p-8 border shadow-xl transition-colors duration-500 ${isLive ? 'bg-white border-gold/30' : 'bg-[#f4f3f0] border-ink/5'}`}>
+              <div className={`rounded-3xl p-4 sm:p-8 border shadow-xl transition-colors duration-500 ${isLive ? 'bg-white border-gold/30' : 'bg-[#f4f3f0] border-ink/5'}`}>
                 
                 <div className="text-center mb-8">
-                  <p className="text-xs font-bold uppercase tracking-widest text-ink/40 mb-2">Current Bid</p>
-                  <p className={`font-serif text-6xl md:text-7xl transition-all duration-300 ${bidPulse ? 'text-green-500 scale-110' : 'text-gold scale-100'}`}>
-                    {formatCurrency(auction.currentBid || auction.startPrice)}
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink/40 mb-2">{auctionPriceLabel(auction)}</p>
+                  <p className={`font-serif text-4xl sm:text-5xl break-all transition-all duration-300 ${bidPulse ? 'text-green-500 scale-110' : 'text-gold scale-100'}`}>
+                    {formatCurrency(auction.winningBid ?? (auction.bidCount ? auction.currentBid : auction.startPrice))}
                   </p>
                   <p className="mt-4 text-sm font-medium text-ink/60 bg-ink/5 inline-block px-4 py-1.5 rounded-full">
-                    {auction.bidCount} bids placed
+                    {auction.bidCount} {auction.bidCount === 1 ? 'bid' : 'bids'} placed
                   </p>
                   
-                  {auction.hasReserve && (
+                  {auction.hasReserve && isLive && !ended && auction.bidCount > 0 && (
                     <div className="mt-6 flex justify-center">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider px-3 py-1 rounded-full ${auction.reserveMet ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
                         {auction.reserveMet ? '✓ Reserve Met' : '⚠ Reserve Not Met'}
@@ -229,12 +241,12 @@ export function AuctionRoomPage() {
                       <>
                         <h3 className="font-serif text-3xl mb-2">Sold!</h3>
                         <p className="font-medium text-lg">Final price: {formatCurrency(ended.finalPrice)}</p>
-                        {user?._id === ended.winnerId && (
+                        {user && user._id === ended.winnerId && (
                           <Link to="/orders" className="mt-4 block w-full rounded-full bg-green-700 py-3 text-sm font-bold tracking-wide text-white hover:bg-green-800 transition-all shadow-md">
                             {auction.state === 'COMPLETED' ? 'View invoice' : 'Complete checkout'}
                           </Link>
                         )}
-                        {user?._id !== ended.winnerId && (
+                        {user && user._id !== ended.winnerId && (
                           <p className="mt-4 text-sm font-medium">Won by another bidder.</p>
                         )}
                       </>
@@ -280,8 +292,8 @@ export function AuctionRoomPage() {
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <div className="relative flex-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                      <div className="relative min-w-0 flex-1">
                         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink/40 font-serif text-xl">$</span>
                         <input
                           id="bid-amount" type="number"
@@ -317,7 +329,7 @@ export function AuctionRoomPage() {
                   <div className="mt-8 rounded-2xl bg-ink/5 p-6 text-center border border-ink/10">
                     <p className="font-medium text-ink">Want to participate?</p>
                     <p className="mt-1 text-sm text-ink/60 mb-4">Sign in to your buyer account to place bids.</p>
-                    <Link to="/login" className="inline-block rounded-full bg-ink px-8 py-3 text-sm font-bold text-white hover:bg-ink/90 transition-colors shadow-md">
+                    <Link to="/login" state={{ from: { pathname: `/auctions/${id}` } }} className="inline-block rounded-full bg-ink px-8 py-3 text-sm font-bold text-white hover:bg-ink/90 transition-colors shadow-md">
                       Sign In to Bid
                     </Link>
                   </div>

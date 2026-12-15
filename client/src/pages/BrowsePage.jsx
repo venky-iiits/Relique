@@ -7,6 +7,7 @@ import { CATEGORIES } from '../utils/formatters';
 export function BrowsePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [listings, setListings] = useState([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   
   const [filters, setFilters] = useState({
@@ -19,7 +20,9 @@ export function BrowsePage() {
   });
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
+    setFailed(false);
     listingApi.getAll({
       q: searchParams.get('q') || '',
       category: searchParams.get('category') || '',
@@ -28,9 +31,10 @@ export function BrowsePage() {
       maxPrice: searchParams.get('maxPrice') || '',
       sort: searchParams.get('sort') || 'newest'
     })
-      .then((d) => setListings(d.listings))
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .then((d) => { if (active) setListings(d.listings); })
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [searchParams]);
 
   const handleSearch = (e) => {
@@ -123,7 +127,7 @@ export function BrowsePage() {
         </button>
       </form>
 
-      {loading ? (
+      {failed ? <p role="alert" className="text-center">Could not load the collection. Please refresh to try again.</p> : loading ? (
         <div className="flex items-center justify-center py-20 text-muted">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent"></div>
           <span className="ml-3 font-medium">Loading collection...</span>

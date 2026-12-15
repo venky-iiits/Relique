@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { formatCurrency, getPrimaryImage, AUCTION_STATE_LABELS } from '../utils/formatters';
+import { auctionPriceLabel, formatCurrency, getPrimaryImage, replaceFailedImage, AUCTION_STATE_LABELS } from '../utils/formatters';
 
 export function ListingCard({ listing, auction }) {
   return (
@@ -9,6 +9,7 @@ export function ListingCard({ listing, auction }) {
     >
       <div className="aspect-[4/3] w-full overflow-hidden bg-ink/5 relative">
         <img
+          onError={replaceFailedImage}
           src={getPrimaryImage(listing)}
           alt={listing.title}
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
@@ -24,8 +25,9 @@ export function ListingCard({ listing, auction }) {
               <span className={`text-xs font-semibold uppercase tracking-wider ${auction.state === 'LIVE' ? 'text-green-600' : 'text-muted'}`}>
                 {AUCTION_STATE_LABELS[auction.state] || auction.state}
               </span>
-              <span className="font-serif text-lg font-medium text-gold">
-                {formatCurrency(auction.currentBid || auction.startPrice)}
+              <span className="text-right font-serif text-lg font-medium text-ink">
+                <span className="block font-sans text-xs text-muted">{auctionPriceLabel(auction)}</span>
+                {formatCurrency(auction.winningBid ?? (auction.bidCount ? auction.currentBid : auction.startPrice))}
               </span>
             </div>
           ) : (

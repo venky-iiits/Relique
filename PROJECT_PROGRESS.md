@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Reviewed 17 public and signed-in views in Chrome at 375px and 1280px. Fixed mobile navigation, auction results, countdown contrast, gallery controls and unavailable pages. The browser journey now checks mobile bidding and the invoice link after closing. Seeded placeholder URLs use local illustrations. No existing database reset is needed.
+
 - Sellers can resume drafts, revise rejected submissions and relist unsold lots. All 35 server tests passed, including concurrent relisting and access checks. The four-role Chrome journey verified draft recovery with a photo through simulated payment.
 
 - Optional provider settings now default to blank. The four-role browser test uploads a PNG in demo mode and checks that the expert can decode the saved image. Only verified sellers or admins can upload, and listing attachments are locked during review.
