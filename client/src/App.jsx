@@ -1,5 +1,5 @@
 import { NotificationProvider } from './context/NotificationContext';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { MainLayout } from './layouts/MainLayout';
@@ -44,6 +44,10 @@ export default function App() {
               <Route path="orders" element={<ProtectedRoute><OrdersPage /></ProtectedRoute>} />
               <Route path="notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
               <Route path="admin" element={<ProtectedRoute roles={['admin']}><AdminDashboardPage /></ProtectedRoute>} />
+              <Route path="*" element={<div className="p-16 text-center">
+                <h1 className="mb-4 font-serif text-3xl">Page not found</h1>
+                <Link className="underline" to="/">Return home</Link>
+              </div>} />
             </Route>
           </Routes>
           </NotificationProvider>

@@ -17,7 +17,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(email, password);
-      navigate(location.state?.from?.pathname || '/');
+      navigate(location.state?.from || '/', { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -32,21 +32,12 @@ export function LoginPage() {
       <form onSubmit={handleSubmit} className="mt-8 space-y-5 rounded-3xl border border-ink/5 bg-white/80 backdrop-blur-xl p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         {error && <p className="rounded-xl bg-red-50 p-4 text-sm font-medium text-red-600 border border-red-100">{error}</p>}
         <div>
-          <label className="ml-1 text-xs font-semibold uppercase tracking-widest text-ink/50">Role</label>
-          <select className="mt-2 w-full rounded-2xl border-2 border-ink/5 bg-white px-4 py-3 text-sm focus:border-gold focus:ring-0 outline-none transition-all">
-            <option value="buyer">Buyer</option>
-            <option value="seller">Seller</option>
-            <option value="expert">Expert</option>
-            <option value="admin">Admin</option>
-          </select>
+          <label className="ml-1 text-xs font-semibold uppercase tracking-widest text-ink/70" htmlFor="email">Email</label>
+          <input id="email" autoComplete="username" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-2 w-full rounded-2xl border-2 border-ink/5 bg-white px-4 py-3 text-sm focus:border-gold focus:ring-0 outline-none transition-all" />
         </div>
         <div>
-          <label className="ml-1 text-xs font-semibold uppercase tracking-widest text-ink/50">Email</label>
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-2 w-full rounded-2xl border-2 border-ink/5 bg-white px-4 py-3 text-sm focus:border-gold focus:ring-0 outline-none transition-all" />
-        </div>
-        <div>
-          <label className="ml-1 text-xs font-semibold uppercase tracking-widest text-ink/50">Password</label>
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 w-full rounded-2xl border-2 border-ink/5 bg-white px-4 py-3 text-sm focus:border-gold focus:ring-0 outline-none transition-all" />
+          <label className="ml-1 text-xs font-semibold uppercase tracking-widest text-ink/70" htmlFor="password">Password</label>
+          <input id="password" autoComplete="current-password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 w-full rounded-2xl border-2 border-ink/5 bg-white px-4 py-3 text-sm focus:border-gold focus:ring-0 outline-none transition-all" />
         </div>
         <button type="submit" disabled={loading} className="mt-6 w-full rounded-full bg-ink py-4 text-sm font-bold tracking-wide text-white hover:bg-ink/90 disabled:opacity-50 transition-all shadow-md hover:shadow-lg hover:-translate-y-0.5">
           {loading ? 'Authenticating...' : 'Sign In'}
