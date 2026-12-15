@@ -122,7 +122,7 @@ export const adminApi = {
   assignExpert: (id, expertId) => api.patch(`/admin/listings/${id}/assign-expert`, { expertId }),
   scheduleAuction: (id) => api.patch(`/admin/auctions/${id}/schedule`),
   createAuction: (data) => api.post('/admin/auctions', data),
-  verifySeller: (id) => api.patch(`/admin/users/${id}/verify-seller`),
+  verifySeller: (id, decision, reason) => api.patch(`/admin/users/${id}/verify-seller`, { decision, reason }),
   auditLogs: () => api.get('/admin/audit-logs'),
   approveValuation: (id, notes) => api.patch(`/admin/valuations/${id}/approve`, { notes }),
 };

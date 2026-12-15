@@ -1,6 +1,16 @@
 # Relique — Development Progress
 
-**Overall MVP Progress:** 28 / 28 features (100%)
+**Portfolio revision in progress** — The original checklist below records the initial prototype.
+
+### December 15, 2026
+
+- Buyers can request selling access from their profile. Admins can approve or reject with a reason. Rejected applicants can reapply.
+- Sellers retain buying access, including watchlists and purchases. Admin bidding is disabled.
+- The dashboard lists submitted items, expert assignments and pending approvals. An expert valuation must precede approval.
+- API integration coverage follows a buyer through rejection, reapplication, verification, submission, expert review and approval.
+- Still pending are seller consent to valuation terms and browser verification of the full journey. Shipping and delivery are outside the revised scope. Existing prototype screens remain.
+
+### Original prototype
 
 **Last Updated:** 2026-08-29
 

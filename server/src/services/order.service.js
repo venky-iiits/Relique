@@ -29,7 +29,7 @@ export async function createOrderFromAuction(auction) {
 }
 
 export async function getOrdersForUser(userId, role) {
-  const filter = role === 'seller' ? { sellerId: userId } : { buyerId: userId };
+  const filter = role === 'seller' ? { $or: [{ sellerId: userId }, { buyerId: userId }] } : { buyerId: userId };
   return Order.find(filter)
     .populate('listingId', 'title images')
     .populate('auctionId', 'state endTime')

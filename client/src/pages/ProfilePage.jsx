@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { userApi } from '../api/client';
 
 export function ProfilePage() {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [form, setForm] = useState({
     firstName: user?.profile?.firstName || '',
     lastName: user?.profile?.lastName || '',
@@ -17,7 +17,7 @@ export function ProfilePage() {
     e.preventDefault();
     setLoading(true);
     try {
-      await userApi.updateMe({ profile: form });
+      setUser((await userApi.updateMe({ profile: form })).user);
       setMessage('Profile updated successfully');
     } catch (err) {
       setMessage(err.message);
@@ -28,7 +28,7 @@ export function ProfilePage() {
 
   const requestVerification = async () => {
     try {
-      await userApi.requestSellerVerification();
+      setUser((await userApi.requestSellerVerification()).user);
       setMessage('Verification request submitted');
     } catch (err) {
       setMessage(err.message);
@@ -41,7 +41,7 @@ export function ProfilePage() {
       <div className="mt-4 rounded-lg border border-ink/10 bg-white p-4">
         <p className="text-sm text-muted">Email: {user?.email}</p>
         <p className="text-sm text-muted capitalize">Role: {user?.role}</p>
-        {user?.role === 'seller' && (
+        {['seller','buyer'].includes(user?.role) && (
           <p className="text-sm capitalize">Seller Status: {user?.sellerVerification?.status}</p>
         )}
       </div>
@@ -71,10 +71,13 @@ export function ProfilePage() {
         </button>
       </form>
 
-      {user?.role === 'seller' && user?.sellerVerification?.status === 'pending' && (
+      {['buyer','seller'].includes(user?.role) && ['none','rejected'].includes(user?.sellerVerification?.status || 'none') && (
+        <div className="mt-6 rounded-lg border border-ink/10 bg-white p-5">
+        <h2 className="font-serif text-xl">Sell with Relique</h2>
+        <p className="text-sm">{user.sellerVerification?.notes || 'Request a profile review to start listing items. You can still bid on other sellers’ auctions.'}</p>
         <button onClick={requestVerification} className="mt-4 text-sm text-gold hover:underline">
-          Re-submit verification request
-        </button>
+          Request seller verification
+        </button></div>
       )}
     </div>
   );

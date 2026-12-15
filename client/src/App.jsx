@@ -34,7 +34,7 @@ export default function App() {
               <Route path="login" element={<LoginPage />} />
               <Route path="register" element={<RegisterPage />} />
               <Route path="profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-              <Route path="watchlist" element={<ProtectedRoute roles={['buyer', 'admin']}><WatchlistPage /></ProtectedRoute>} />
+              <Route path="watchlist" element={<ProtectedRoute roles={['buyer', 'seller', 'admin']}><WatchlistPage /></ProtectedRoute>} />
               <Route path="seller/dashboard" element={<ProtectedRoute roles={['seller', 'admin']}><SellerDashboardPage /></ProtectedRoute>} />
               <Route path="seller/submit" element={<ProtectedRoute roles={['seller', 'admin']}><SellerSubmitPage /></ProtectedRoute>} />
               <Route path="expert/assignments" element={<ProtectedRoute roles={['expert', 'admin']}><ExpertAssignmentsPage /></ProtectedRoute>} />

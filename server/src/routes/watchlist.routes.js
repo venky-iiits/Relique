@@ -5,7 +5,7 @@ import { authorize } from '../middleware/rbac.js';
 
 const router = Router();
 
-router.use(authenticate, authorize('buyer', 'admin'));
+router.use(authenticate, authorize('buyer', 'seller', 'admin'));
 
 router.get('/', watchlistController.getWatchlist);
 router.get('/check/:listingId', watchlistController.checkWatchlist);

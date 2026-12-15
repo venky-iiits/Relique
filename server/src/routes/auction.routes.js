@@ -10,6 +10,6 @@ const router = Router();
 router.get('/', auctionController.getAuctions);
 router.get('/:id', auctionController.getAuction);
 router.get('/:id/bids', auctionController.getBidHistory);
-router.post('/:id/bids', authenticate, authorize('buyer', 'admin'), auctionController.bidValidation, validate, auditLog('bid.place', 'Auction'), auctionController.placeBid);
+router.post('/:id/bids', authenticate, authorize('buyer', 'seller'), auctionController.bidValidation, validate, auditLog('bid.place', 'Auction'), auctionController.placeBid);
 
 export default router;

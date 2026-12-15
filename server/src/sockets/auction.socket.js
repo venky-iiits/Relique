@@ -41,7 +41,7 @@ export function registerAuctionSockets(io) {
 
     socket.on('bid:place', async ({ auctionId, amount }) => {
       try {
-        if (!['buyer', 'admin'].includes(socket.user.role)) {
+        if (!['buyer', 'seller'].includes(socket.user.role)) {
           throw new AppError('Only buyers can bid', 403, 'FORBIDDEN');
         }
         const result = await auctionEngine.placeBid({

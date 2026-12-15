@@ -23,11 +23,12 @@ export const getPublicProfile = asyncHandler(async (req, res) => {
 });
 
 export const requestSellerVerification = asyncHandler(async (req, res) => {
-  if (req.user.role !== 'seller') throw new AppError('Seller role required', 403, 'FORBIDDEN');
-  const user = await User.findByIdAndUpdate(
-    req.user._id,
-    { 'sellerVerification.status': 'pending' },
+  if (!['buyer', 'seller'].includes(req.user.role)) throw new AppError('Seller role required', 403, 'FORBIDDEN');
+  const user = await User.findOneAndUpdate(
+    { _id: req.user._id, 'sellerVerification.status': { $in: ['none', 'rejected', null] } },
+    { 'sellerVerification.status': 'pending', $unset: { 'sellerVerification.notes': 1 } },
     { new: true }
   );
+  if (!user) throw new AppError('Already pending or verified', 409, 'INVALID_STATUS');
   res.json({ success: true, user: user.toSafeJSON() });
 });

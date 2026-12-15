@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { adminApi, listingApi } from '../api/client';
+import { adminApi } from '../api/client';
 import { formatDate, formatDateTime } from '../utils/formatters';
 
 export function AdminDashboardPage() {
@@ -15,37 +15,39 @@ export function AdminDashboardPage() {
     startTime: '',
     endTime: '',
   });
-  const [expertId, setExpertId] = useState('');
+  const [experts, setExperts] = useState([]);
+  const [applicants, setApplicants] = useState([]);
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    adminApi.dashboard().then((d) => {
-      setStats(d.stats);
-      setAuditLogs(d.recentAudit || []);
-    }).catch(console.error);
-    listingApi.getAll({ status: 'pending_approval' }).then((d) => setPendingListings(d.listings)).catch(console.error);
-  }, []);
+  async function reload() {
+    const data = await adminApi.dashboard();
+    setStats(data.stats);
+    setAuditLogs(data.recentAudit);
+    setPendingListings(data.reviews);
+    setExperts(data.experts);
+    setApplicants(data.applicants);
+  }
 
-  const approve = async (id) => {
-    await adminApi.approveListing(id);
-    setMessage('Listing approved');
-    listingApi.getAll({ status: 'pending_approval' }).then((d) => setPendingListings(d.listings));
-  };
+  useEffect(() => { reload().catch(err => setMessage(err.message)); }, []);
 
-  const reject = async (id) => {
-    const reason = prompt('Rejection reason:');
-    if (reason) {
-      await adminApi.rejectListing(id, reason);
-      setMessage('Listing rejected');
-      listingApi.getAll({ status: 'pending_approval' }).then((d) => setPendingListings(d.listings));
+  async function review(action, success) {
+    setBusy(true);
+    try {
+      await action();
+      await reload();
+      setMessage(success);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
-  const assignExpert = async (listingId) => {
-    if (!expertId) return;
-    await adminApi.assignExpert(listingId, expertId);
-    setMessage('Expert assigned');
-  };
+  function reject(id, seller = false) {
+    const reason = prompt('Reason for rejection')?.trim();
+    if (reason) review(() => seller ? adminApi.verifySeller(id, 'reject', reason) : adminApi.rejectListing(id, reason), 'Review saved');
+  }
 
   const createAuction = async (e) => {
     e.preventDefault();
@@ -81,7 +83,18 @@ export function AdminDashboardPage() {
       )}
 
       <section className="mt-12">
-        <h2 className="font-serif text-xl">Pending Approvals</h2>
+        <h2 className="font-serif text-xl">Seller applications</h2>
+        <div className="mt-4 space-y-3">
+          {applicants.map(person => (
+            <div key={person._id} className="flex flex-wrap items-center gap-3 rounded-lg border border-ink/10 bg-white p-4">
+              <div className="mr-auto">{person.profile?.firstName} {person.profile?.lastName}<p className="text-sm text-muted">{person.email}</p></div>
+              <button disabled={busy} className="rounded bg-ink px-3 py-2 text-sm text-white" onClick={() => review(() => adminApi.verifySeller(person._id, 'approve'), 'Seller verified')}>Verify seller</button>
+              <button disabled={busy} className="text-sm text-red-700" onClick={() => reject(person._id, true)}>Reject</button>
+            </div>
+          ))}
+          {!applicants.length && <p className="text-muted">No applications awaiting review.</p>}
+        </div>
+        <h2 className="mt-10 font-serif text-xl">Listing reviews</h2>
         <div className="mt-4 space-y-3">
           {pendingListings.map((l) => (
             <div key={l._id} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-ink/10 bg-white p-4">
@@ -90,10 +103,21 @@ export function AdminDashboardPage() {
                 <p className="text-sm capitalize text-muted">{l.category} · {l.status}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <input placeholder="Expert User ID" value={expertId} onChange={(e) => setExpertId(e.target.value)} className="rounded border px-2 py-1 text-sm w-48" />
-                <button onClick={() => assignExpert(l._id)} className="rounded border px-3 py-1 text-sm hover:bg-ink/5">Assign Expert</button>
-                <button onClick={() => approve(l._id)} className="rounded bg-green-600 px-3 py-1 text-sm text-white">Approve</button>
-                <button onClick={() => reject(l._id)} className="rounded bg-red-600 px-3 py-1 text-sm text-white">Reject</button>
+                {l.status === 'submitted' && (
+                  <form className="flex flex-wrap gap-2" onSubmit={event => {
+                    event.preventDefault();
+                    const id = event.currentTarget.elements.expert.value;
+                    review(() => adminApi.assignExpert(l._id, id), 'Expert assigned');
+                  }}>
+                    <select required name="expert" aria-label={`Expert for ${l.title}`} className="rounded border p-2 text-sm">
+                      <option value="">Choose an expert</option>
+                      {experts.map(e => <option key={e._id} value={e._id}>{e.profile?.firstName} {e.profile?.lastName} · {e.email}</option>)}
+                    </select>
+                    <button disabled={busy || !experts.length} className="rounded bg-ink px-3 py-1 text-sm text-white">Assign expert</button>
+                  </form>
+                )}
+                {l.status === 'pending_approval' && <button disabled={busy} onClick={() => review(() => adminApi.approveListing(l._id), 'Listing approved')} className="rounded bg-green-600 px-3 py-1 text-sm text-white">Approve</button>}
+                {l.status !== 'expert_review' && <button disabled={busy} onClick={() => reject(l._id)} className="rounded border px-3 py-1 text-sm text-red-700">Reject</button>}
                 <Link to={`/listings/${l._id}`} className="rounded border px-3 py-1 text-sm hover:bg-ink/5">View</Link>
               </div>
             </div>

@@ -12,6 +12,6 @@ router.get('/mine', authenticate, authorize('seller', 'admin'), listingControlle
 router.get('/:id', listingController.getListing);
 router.post('/', authenticate, authorize('seller', 'admin'), requireVerifiedSeller, listingController.listingValidation, validate, listingController.createListing);
 router.patch('/:id', authenticate, authorize('seller', 'admin'), listingController.updateListing);
-router.post('/:id/submit', authenticate, authorize('seller', 'admin'), auditLog('listing.submit', 'Listing'), listingController.submitListing);
+router.post('/:id/submit', authenticate, authorize('seller', 'admin'), requireVerifiedSeller, auditLog('listing.submit', 'Listing'), listingController.submitListing);
 
 export default router;

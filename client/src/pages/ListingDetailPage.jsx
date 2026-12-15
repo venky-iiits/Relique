@@ -135,7 +135,7 @@ export function ListingDetailPage() {
               </div>
             )}
 
-            {isAuthenticated && hasRole('buyer', 'admin') && (
+            {isAuthenticated && hasRole('buyer', 'seller', 'admin') && (
               <button 
                 onClick={toggleWatchlist} 
                 className={`mt-4 w-full rounded-full border py-3 text-sm font-semibold tracking-wide transition-all ${

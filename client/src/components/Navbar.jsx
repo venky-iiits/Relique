@@ -31,8 +31,11 @@ export function Navbar() {
         <nav className="hidden items-center gap-6 md:flex">
           <NavLink to="/browse" className={linkClass}>Browse</NavLink>
           <NavLink to="/auctions" className={linkClass}>Auctions</NavLink>
-          {isAuthenticated && hasRole('buyer', 'admin') && (
+          {isAuthenticated && hasRole('buyer', 'seller', 'admin') && (
             <NavLink to="/watchlist" className={linkClass}>Watchlist</NavLink>
+          )}
+          {isAuthenticated && hasRole('buyer') && (
+            <NavLink to="/profile" className={linkClass}>{user.sellerVerification?.status === 'pending' ? 'Seller application' : 'Start selling'}</NavLink>
           )}
           {isAuthenticated && hasRole('seller', 'admin') && (
             <NavLink to="/seller/dashboard" className={linkClass}>Sell</NavLink>

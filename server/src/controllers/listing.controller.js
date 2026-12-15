@@ -3,8 +3,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { Listing } from '../models/Listing.js';
 import { AppError } from '../utils/AppError.js';
 
+const editableFields = (body) => Object.fromEntries(
+  ['title','description','category','era','origin','condition','dimensions','tags']
+    .filter(key => Object.hasOwn(body, key)).map(key => [key, body[key]])
+);
+
 export const createListing = asyncHandler(async (req, res) => {
-  const listing = await Listing.create({ ...req.body, sellerId: req.user._id });
+  const listing = await Listing.create({ ...editableFields(req.body), sellerId: req.user._id });
   res.status(201).json({ success: true, listing });
 });
 
@@ -14,14 +19,15 @@ export const updateListing = asyncHandler(async (req, res) => {
   if (listing.sellerId.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
     throw new AppError('Not authorized', 403, 'FORBIDDEN');
   }
-  Object.assign(listing, req.body);
+  if (!['draft','rejected'].includes(listing.status)) throw new AppError('Listing locked for review', 409, 'INVALID_STATUS');
+  Object.assign(listing, editableFields(req.body));
   await listing.save();
   res.json({ success: true, listing });
 });
 
 export const getListing = asyncHandler(async (req, res) => {
   const listing = await Listing.findById(req.params.id)
-    .populate('sellerId', 'profile email sellerVerification')
+    .populate('sellerId', 'profile.firstName profile.lastName sellerVerification.status')
     .populate('assignedExpertId', 'profile email')
     .populate('documents');
   if (!listing) throw new AppError('Listing not found', 404, 'NOT_FOUND');
@@ -70,6 +76,8 @@ export const submitListing = asyncHandler(async (req, res) => {
   if (listing.sellerId.toString() !== req.user._id.toString()) {
     throw new AppError('Not authorized', 403, 'FORBIDDEN');
   }
+  if (!['draft','rejected'].includes(listing.status)) throw new AppError('Already submitted', 409, 'INVALID_STATUS');
+  listing.rejectionReason = undefined;
   listing.status = 'submitted';
   await listing.save();
   res.json({ success: true, listing });

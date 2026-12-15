@@ -99,7 +99,7 @@ export function AuctionRoomPage() {
 
   const listing = auction.listingId;
   const isLive = ['LIVE', 'EXTENDED'].includes(auction.state);
-  const canBid = isAuthenticated && hasRole('buyer', 'admin') && isLive && !ended;
+  const canBid = isAuthenticated && hasRole('buyer', 'seller') && user?._id !== (auction?.sellerId?._id || auction?.sellerId) && isLive && !ended;
 
   return (
     <div className="bg-[#fcfbf9] min-h-[90vh]">

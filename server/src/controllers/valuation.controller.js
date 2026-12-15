@@ -8,7 +8,7 @@ import * as notificationService from '../services/notification.service.js';
 export const getAssignments = asyncHandler(async (req, res) => {
   const listings = await Listing.find({
     assignedExpertId: req.user._id,
-    status: { $in: ['expert_review', 'pending_approval'] },
+    status: 'expert_review',
   }).sort({ updatedAt: -1 });
   res.json({ success: true, listings });
 });
@@ -20,6 +20,7 @@ export const submitValuation = asyncHandler(async (req, res) => {
     throw new AppError('Not assigned to this listing', 403, 'FORBIDDEN');
   }
 
+  if (listing.status !== 'expert_review') throw new AppError('Review closed', 409, 'INVALID_STATUS');
   const valuation = await Valuation.create({
     ...req.body,
     expertId: req.user._id,

@@ -21,12 +21,15 @@ export const getDashboard = asyncHandler(async (req, res) => {
     success: true,
     stats: { pendingListings, liveAuctions, pendingPayments, totalUsers },
     recentAudit,
+    applicants: await User.find({ role: { $in: ['buyer','seller'] }, isActive: true, 'sellerVerification.status': 'pending' }).select('email profile.firstName profile.lastName'),
+    experts: await User.find({ role: 'expert', isActive: true }).select('email profile.firstName profile.lastName'),
+    reviews: await Listing.find({ status: { $in: ['submitted','expert_review','pending_approval'] } }).select('title category status assignedExpertId').sort({ updatedAt: 1 }),
   });
 });
 
 export const approveListing = asyncHandler(async (req, res) => {
-  const listing = await Listing.findByIdAndUpdate(
-    req.params.id,
+  const listing = await Listing.findOneAndUpdate(
+    { _id: req.params.id, status: 'pending_approval' },
     { status: 'approved' },
     { new: true }
   );
@@ -44,8 +47,8 @@ export const approveListing = asyncHandler(async (req, res) => {
 });
 
 export const rejectListing = asyncHandler(async (req, res) => {
-  const listing = await Listing.findByIdAndUpdate(
-    req.params.id,
+  const listing = await Listing.findOneAndUpdate(
+    { _id: req.params.id, status: { $in: ['submitted','pending_approval'] } },
     { status: 'rejected', rejectionReason: req.body.reason },
     { new: true }
   );
@@ -64,11 +67,11 @@ export const rejectListing = asyncHandler(async (req, res) => {
 
 export const assignExpert = asyncHandler(async (req, res) => {
   const { expertId } = req.body;
-  const expert = await User.findOne({ _id: expertId, role: 'expert' });
+  const expert = await User.findOne({ _id: expertId, role: 'expert', isActive: true });
   if (!expert) throw new AppError('Expert not found', 404, 'NOT_FOUND');
 
-  const listing = await Listing.findByIdAndUpdate(
-    req.params.id,
+  const listing = await Listing.findOneAndUpdate(
+    { _id: req.params.id, status: 'submitted' },
     { assignedExpertId: expertId, status: 'expert_review' },
     { new: true }
   );
@@ -91,9 +94,13 @@ export const scheduleAuction = asyncHandler(async (req, res) => {
 });
 
 export const verifySeller = asyncHandler(async (req, res) => {
-  const user = await User.findByIdAndUpdate(
-    req.params.id,
-    { 'sellerVerification.status': 'verified', 'sellerVerification.verifiedAt': new Date() },
+  const reject = req.body?.decision === 'reject';
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (reject && !reason) throw new AppError('Please provide a reason', 400, 'REASON_REQUIRED');
+  const user = await User.findOneAndUpdate(
+    { _id: req.params.id, role: { $in: ['buyer','seller'] }, isActive: true, 'sellerVerification.status': 'pending' },
+    reject ? { 'sellerVerification.status': 'rejected', 'sellerVerification.notes': reason }
+      : { role: 'seller', 'sellerVerification.status': 'verified', 'sellerVerification.verifiedAt': new Date() },
     { new: true }
   );
   if (!user) throw new AppError('User not found', 404, 'NOT_FOUND');
