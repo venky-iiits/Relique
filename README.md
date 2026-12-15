@@ -1,6 +1,6 @@
 # Relique
 
-**Online Auction House for Art & Antiques** — a production-quality MERN full-stack application with real-time bidding, expert valuations, provenance tracking, and Stripe payments.
+**Online Auction House for Art & Antiques** — a MERN portfolio project with seller-approved valuations, timed auctions, automatic bids, rolling extensions and payment confirmation.
 
 ## Quick Start
 
@@ -55,6 +55,12 @@ npm run dev
 | `npm run seed` | Seed demo data |
 | `npm test` | Run server tests |
 | `docker compose up` | Full stack with Docker |
+
+## Browser verification
+
+Run `npm run test:journey` after installing project dependencies. This uses installed Google Chrome or a Chromium executable specified by `CHROME_PATH`. The first run may download a MongoDB test binary.
+
+The check builds the client in a temporary directory, starts a local API with a disposable database and opens separate seller, admin, expert and buyer sessions. It covers registration, review, price negotiation, publication, timed opening and closing, a private maximum bid and simulated payment. It checks the invoice amount and both order views. The test uses a fixed deadline to keep the run short. It does not seed your development database or contact Stripe.
 
 ## License
 

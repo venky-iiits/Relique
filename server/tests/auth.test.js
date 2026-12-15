@@ -4,6 +4,11 @@ import app from '../src/app.js';
 import { User } from '../src/models/User.js';
 
 describe('Auth API', () => {
+  test('a first visit without a refresh cookie or body receives 401', async () => {
+    const response = await request(app).post('/api/v1/auth/refresh').expect(401);
+    expect(response.body.code).toBe('UNAUTHORIZED');
+  });
+
   test('registers a new buyer', async () => {
     const res = await request(app)
       .post('/api/v1/auth/register')

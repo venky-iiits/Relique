@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Added `npm run test:journey` for the complete four-role workflow in Chrome, including negotiation, timed opening and closing, proxy bidding, a single invoice and simulated checkout. Fixed the first-visit session check to return 401 when no refresh token exists.
+
 - Watchlists now follow items into scheduled auctions and link directly to their rooms. In-app alerts cover opening and the last 15 minutes, with a live unread count. Two Chrome sessions verified recipient isolation, duplicate prevention, navigation and removal.
 
 - Proxy bidding lets bidders set private ceilings. Equal ceilings favour earlier bids. Verified automatic defense, private limit increases, reload and takeover in two Chrome sessions.
@@ -16,7 +18,7 @@
 
 - Admins can save a private draft, recover it after a reload, publish it, and revise its schedule before bidding opens. The seller’s accepted prices stay fixed.
 - The scheduler checks for due auctions at startup and every second. It retries interrupted listing, invoice and winner notification updates.
-- Chrome verification covered draft recovery, publication, rescheduling in Asia/Kolkata, UTC storage and the upcoming auction room using an isolated database. The full four-role browser journey remains pending.
+- Chrome verification covered draft recovery, publication, rescheduling in Asia/Kolkata, UTC storage and the upcoming auction room using an isolated database.
 
 ### December 15, 2026
 
@@ -25,7 +27,7 @@
 - The dashboard lists submitted items, expert assignments and pending approvals. An expert valuation must precede approval.
 - API integration coverage follows a buyer through rejection, reapplication, verification, submission, expert review and approval.
 - Sellers can accept, negotiate or withdraw after valuation. Admins can return revised terms. Approval and scheduling require accepted prices.
-- API tests cover direct acceptance, withdrawal, counteroffers, authorization, stale responses and scheduling. Browser verification of the full journey remains pending.
+- API tests cover direct acceptance, withdrawal, counteroffers, authorization, stale responses and scheduling.
 - The portfolio scope excludes shipping, delivery, disputes, returns and refunds. Payment confirmation completes the order and auction. Buyers and sellers keep their invoice history.
 
 ### Original prototype

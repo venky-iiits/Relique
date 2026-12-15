@@ -1327,7 +1327,7 @@ Script: `server/seeds/seed.js`
 | Layer | Tool | Location | Scope |
 |-------|------|----------|-------|
 | Unit / Integration | Jest + Supertest | `server/tests/` | Auth API, auction engine |
-| Manual E2E | Browser | All pages | Full user workflows |
+| Browser journey | Playwright with Chrome | `scripts/auction-journey.mjs` | Four isolated accounts from registration to simulated payment |
 | Socket | Jest + Socket.IO client | Auction room | Bid broadcast, acknowledgement and HTTP retry |
 | Payment | Stripe test mode + mock-pay | Orders page | Checkout flow |
 
@@ -1341,9 +1341,9 @@ Script: `server/seeds/seed.js`
 
 - Stripe webhook integration tests
 - Frontend component tests
-- E2E automation (Cypress/Playwright)
+- Live provider checkout and external storage
 
-**Why focus on auction engine tests:** Bidding is the highest-risk, highest-concurrency code path. Auth tests cover the security gate. Frontend relies on manual verification for MVP.
+**Why focus on auction engine tests:** Bidding is the highest-risk, highest-concurrency code path. Auth tests cover the security gate. The browser journey checks the core workflow against the built client.
 
 ---
 
