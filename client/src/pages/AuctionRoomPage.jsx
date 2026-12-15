@@ -1,3 +1,4 @@
+import { PrivateLimit } from '../components/PrivateLimit';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { auctionApi } from '../api/client';
@@ -14,6 +15,7 @@ export function AuctionRoomPage() {
   const [auction, setAuction] = useState(null);
   const [bidHistory, setBidHistory] = useState([]);
   const [minNextBid, setMinNextBid] = useState(0);
+  const [proxy, setProxy] = useState(false);
   const [bidAmount, setBidAmount] = useState('');
   const [serverNow, setServerNow] = useState(null);
   const [error, setError] = useState('');
@@ -49,6 +51,7 @@ export function AuctionRoomPage() {
 
   useEffect(() => {
     setResult(null);
+    setProxy(false);
     setError('');
     setReceipt('');
     loadAuction().catch(console.error);
@@ -101,9 +104,11 @@ export function AuctionRoomPage() {
     setReceipt('');
     try {
       const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-      const response = await placeBid(id, amount, requestId);
+      const response = await placeBid(id, amount, requestId, proxy);
       applySnapshot(response);
-      setReceipt(`Bid of ${formatCurrency(response.bid.amount)} accepted.`);
+      const winner = response.bid.bidderId?._id || response.bid.bidderId;
+      setReceipt(winner !== user._id ? 'An earlier automatic bid matched or exceeded your offer.'
+        : proxy ? 'Automatic bidding activated.' : `Bid of ${formatCurrency(response.bid.amount)} accepted.`);
     } catch (err) {
       setError(err.message);
       await loadAuction().catch(console.error);
@@ -245,9 +250,21 @@ export function AuctionRoomPage() {
                   {leading && <p className="font-semibold text-green-700">You are the highest bidder.</p>}
                   {!leading && receipt && <p>You have been outbid.</p>}
                 </div>}
+                {leading && isLive && !ended && auction.advancedFeatures?.proxyBiddingEnabled &&
+                  <PrivateLimit key={id} auction={auction} />}
                 {canBid && (
                   <form onSubmit={handleBid} className="mt-8 border-t border-ink/5 pt-8">
-                    <label className="block text-sm font-semibold text-ink mb-4 text-center">Place Your Bid</label>
+                    {auction.advancedFeatures?.proxyBiddingEnabled && (
+                      <div className="mb-4">
+                        <label className="flex items-center gap-2 font-medium">
+                          <input type="checkbox" checked={proxy} disabled={pending}
+                            onChange={e => { setProxy(e.target.checked); setBidAmount(''); }} />
+                          Bid automatically
+                        </label>
+                        {proxy && <p className="mt-2 text-sm text-muted">Enter your private maximum. Relique bids only as much as needed to meet the reserve and beat competing bids, up to your limit. Earlier bids win ties. You can raise your maximum but cannot lower it.</p>}
+                      </div>
+                    )}
+                    <label htmlFor="bid-amount" className="block text-sm font-semibold text-ink mb-4 text-center">{proxy ? 'Private maximum (USD)' : 'Place Your Bid'}</label>
                     
                     <div className="grid grid-cols-3 gap-2 mb-4">
                       <button type="button" onClick={() => quickBid(0)} className="rounded-xl border border-ink/10 bg-white py-3 text-sm font-medium hover:border-gold hover:text-gold transition-colors">
@@ -265,7 +282,7 @@ export function AuctionRoomPage() {
                       <div className="relative flex-1">
                         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink/40 font-serif text-xl">$</span>
                         <input
-                          type="number"
+                          id="bid-amount" type="number"
                           required disabled={pending} placeholder={String(minNextBid)}
                           step="0.01"
                           min={minNextBid}
@@ -275,7 +292,7 @@ export function AuctionRoomPage() {
                         />
                       </div>
                       <button type="submit" disabled={pending} className="shrink-0 rounded-2xl bg-ink px-8 py-4 text-lg font-bold text-white hover:bg-ink/90 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5">
-                        {pending ? 'Submitting…' : 'Bid Now'}
+                        {pending ? 'Submitting…' : proxy ? 'Set maximum' : 'Bid Now'}
                       </button>
                     </div>
                     

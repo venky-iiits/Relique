@@ -36,9 +36,21 @@ export const placeBid = asyncHandler(async (req, res) => {
     auctionId: req.params.id,
     bidderId: req.user._id,
     amount: req.body.amount,
+    proxy: req.body.proxy,
     requestId: req.body.requestId,
   });
   res.status(201).json({ success: true, ...result });
+});
+
+export const myLimit = asyncHandler(async (req, res) => {
+  const auction = await Auction.findOne({ _id: req.params.id, currentBidderId: req.user._id,
+    state: { $in: ['LIVE', 'EXTENDED'] } }).select('leaderLimit');
+  res.set('Cache-Control', 'no-store').json({ limit: auction?.leaderLimit ?? null });
+});
+
+export const raiseLimit = asyncHandler(async (req, res) => {
+  const limit = await auctionEngine.raiseLimit(req.params.id, req.user._id, req.body?.amount);
+  res.set('Cache-Control', 'no-store').json({ limit });
 });
 
 export const getBidHistory = asyncHandler(async (req, res) => {

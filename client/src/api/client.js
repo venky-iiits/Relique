@@ -89,7 +89,9 @@ export const auctionApi = {
     return api.get(`/auctions${q ? `?${q}` : ''}`);
   },
   getOne: (id) => api.get(`/auctions/${id}`),
-  placeBid: (id, amount, requestId) => api.post(`/auctions/${id}/bids`, { amount, requestId }),
+  placeBid: (id, amount, requestId, proxy) => api.post(`/auctions/${id}/bids`, { amount, requestId, proxy }),
+  myLimit: id => api.get(`/auctions/${id}/my-limit`),
+  raiseLimit: (id, amount) => api.put(`/auctions/${id}/my-limit`, { amount }),
   getBids: (id) => api.get(`/auctions/${id}/bids`),
 };
 

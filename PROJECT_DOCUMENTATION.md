@@ -193,7 +193,6 @@ All 28 features above are production-ready in the codebase.
 
 | Feature | Stub Location | Notes |
 |---------|---------------|-------|
-| Automatic / proxy bidding | `Bid.proxyMaxAmount`, `Auction.advancedFeatures.proxyBiddingEnabled` | Max bid stored; engine not wired |
 | Live auction rooms | `Auction.advancedFeatures.liveRoomEnabled` | Video/streaming not built |
 | Auctioneer controls | — | No UI or API |
 | Artist profiles | `server/src/models/ArtistProfile.js` | Model only |
@@ -831,6 +830,14 @@ flowchart TB
 4. A pending bid must be recorded in history before another bid can commit. Its ID also deduplicates outbid alerts. If processing stops, the next reader, bidder, closer or scheduler pass can finish it. This works with standalone MongoDB. History and notifications may briefly lag the auction during recovery.
 5. The room receives a versioned snapshot with up to 20 recent bids. Older snapshots cannot roll back the displayed auction. Reconnecting requests a fresh snapshot. The client retries over HTTP after five seconds without a socket acknowledgement, using the same reference.
 
+### Automatic bids
+
+When enabled by the admin, `proxy: true` treats the submitted amount as a private ceiling. The opening public price is the minimum needed to lead and meet the reserve if the ceiling covers it. A competing maximum pays at most one increment above the displaced limit, capped by the new maximum. A manual challenger pays their entered amount if they win. Equal limits favour the earlier bidder.
+
+Every accepted challenge produces one public bid result and at most one clock extension. The public result belongs to the bidder who leads after the challenge. The submission reference stays scoped to the challenger for retries. For example, a $250 maximum can defend a $105 bid at $110 with a $5 increment. A later $400 maximum then leads at $255.
+
+Only the current leader can retrieve their active maximum with `GET /auctions/:id/my-limit`. A higher limit set via `PUT /auctions/:id/my-limit` applies to future competition. It does not immediately raise the price, meet a reserve or extend the auction. Private limits are excluded from room messages, public history and audit request bodies.
+
 The highest bidder cannot increase their own manual bid. Once another bidder takes the lead, the previous bidder may bid again. Bid amounts use USD with at most two decimal places.
 
 ---
@@ -1418,7 +1425,6 @@ docker-compose.yml
 
 | Limitation | Impact | Workaround |
 |------------|--------|------------|
-| No proxy bidding | Users must manually re-bid | Schema stub ready |
 | In-app notifications only | No email/SMS alerts | Poll `/notifications` |
 | Single currency (USD) | No multi-currency | Hardcoded in models |
 | Cloudinary fallback | Placeholder images when unconfigured | Set Cloudinary env vars |
@@ -1437,7 +1443,6 @@ docker-compose.yml
 
 ### Near-Term (Advanced Stubs → Implementation)
 
-1. **Proxy bidding** — Wire `Bid.proxyMaxAmount` into `placeBid()` auto-increment logic
 3. **Reviews** — Post-delivery rating flow using `Review` model
 4. **Email notifications** — SendGrid/SES on key notification types
 5. **Rate limiting** — Protect auth and bid endpoints
@@ -1517,7 +1522,7 @@ docker-compose.yml
 
 ### 30-Second Elevator Pitch
 
-> "Relique is a MERN-stack online auction house for art and antiques. Sellers submit items with provenance documentation; experts provide valuations; admins approve and schedule timed auctions. Buyers bid in real-time via Socket.IO with server-validated increments and reserve prices. When auctions close, winners pay through Stripe, sellers ship with tracking, and the full lifecycle is audit-logged. The MVP is complete with 28 features; advanced capabilities like proxy bidding and anti-sniping have schema stubs ready for Phase 2."
+> "Relique is a MERN-stack online auction house for art and antiques. Sellers submit items with provenance documentation; experts provide valuations; admins approve and schedule timed auctions. Buyers bid in real-time via Socket.IO with server-validated increments and reserve prices. Buyers can set private maximums, and late bids can extend the deadline. Confirmed payment completes the sale."
 
 ### 2-Minute Technical Walkthrough
 
@@ -1625,10 +1630,10 @@ A: Jest tests for auth API and auction engine (the highest-risk logic). Socket.I
 ### Design Decisions
 
 **Q: Why schema stubs for advanced features?**  
-A: Forward-compatible database design. Fields like `proxyMaxAmount` and `antiSnipingEnabled` exist in models so Phase 2 doesn't require migrations. Keeps MVP scope focused while documenting intent.
+A: Forward-compatible database design. Auction settings control automatic bids and anti-sniping. Keeps MVP scope focused while documenting intent.
 
 **Q: What would you implement next?**  
-A: Proxy bidding (highest impact for buyers), anti-sniping (standard auction feature), email notifications (engagement), and rate limiting (security). All have clear extension points in the existing codebase.
+A: Email notifications (engagement), and rate limiting (security). All have clear extension points in the existing codebase.
 
 ---
 

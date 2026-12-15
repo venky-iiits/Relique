@@ -99,6 +99,76 @@ describe('Auction Engine', () => {
     expect(late.auction.state).toBe('LIVE');
   });
 
+  const automatic = (user, amount, requestId) => auctionEngine.placeBid({
+    auctionId: auction.id, bidderId: user.id, amount, requestId, proxy: true,
+  });
+
+  test('automatic bids pay the reserve, defend by one increment and give equal limits to the earlier bidder', async () => {
+    const first = await automatic(buyer, 725, 'start');
+    expect(first.bid.amount).toBe(500);
+    expect(JSON.stringify(first)).not.toContain('725.00');
+    const challenge = await bid(buyer2, 530, 'challenge');
+    expect(challenge.auction.currentBid).toBe(540);
+    expect(challenge.auction.currentBidderId.id).toBe(buyer.id);
+    expect(challenge.bid.automatic).toBe(true);
+    expect((await bid(buyer2, 530, 'challenge')).replayed).toBe(true);
+    const tie = await automatic(buyer2, 725);
+    expect(tie.auction.currentBid).toBe(725);
+    expect(tie.auction.currentBidderId.id).toBe(buyer.id);
+    expect(await Notification.countDocuments({ userId: buyer.id, type: 'outbid' })).toBe(0);
+    expect(await Notification.countDocuments({ userId: buyer2.id, type: 'outbid' })).toBe(2);
+    const takeover = await automatic(buyer2, 900);
+    expect(takeover.auction.currentBid).toBe(735);
+    expect(takeover.auction.currentBidderId.id).toBe(buyer2.id);
+    expect(await Bid.countDocuments({ isWinning: true })).toBe(1);
+  });
+
+  test('concurrent proxy bids settle at the lower limit plus one increment', async () => {
+    await Auction.updateOne({ _id: auction.id }, { reservePrice: null, endTime: new Date(Date.now()+40000) });
+    await Promise.all([automatic(buyer, 750), automatic(buyer2, 830)]);
+    const current = await Auction.findById(auction.id);
+    expect(current.currentBid).toBe(760);
+    expect(current.currentBidderId.toString()).toBe(buyer2.id);
+    expect(current.extensionCount).toBe(2);
+    expect(current.bidCount).toBe(2);
+    await Auction.updateOne({ _id: auction.id }, { endTime: new Date(Date.now()-10) });
+    await runAuctionCycle();
+    expect((await Order.findOne()).amount).toBe(760);
+  });
+
+  test('only the leader can see and increase a private limit without changing the public price or deadline', async () => {
+    const api = (user, verb, path) => request(app)[verb]('/api/v1/auctions/' + auction.id + path)
+      .set('Authorization', 'Bearer ' + jwt.sign({ userId: user.id }, env.jwt.accessSecret));
+    const submit = () => api(buyer, 'post', '/bids').send({ amount: 987.65, proxy: true, requestId: 'private' });
+    const initial = await submit().expect(201);
+    expect(initial.body.bid.amount).toBe(500);
+    const replay = await submit().expect(201);
+    for (const res of [initial, replay, await api(buyer2, 'get', ''), await api(buyer2, 'get', '/bids')]) {
+      expect(res.text).not.toContain('987.65');
+      expect(res.text).not.toContain('submittedAmount');
+      expect(res.text).not.toContain('leaderLimit');
+    }
+    expect((await api(buyer, 'get', '/my-limit')).body.limit).toBe(987.65);
+    expect((await api(buyer2, 'get', '/my-limit')).body.limit).toBeNull();
+    await api(buyer2, 'put', '/my-limit').send({ amount: 1100 }).expect(409);
+    await api(buyer, 'put', '/my-limit').send({ amount: 800 }).expect(409);
+    await api(buyer, 'put', '/my-limit').send({ amount: 1100 }).expect(200);
+    const after = await Auction.findById(auction.id);
+    expect(after.currentBid).toBe(500);
+    expect(after.endTime).toEqual(auction.endTime);
+    expect(after.bidCount).toBe(1);
+    expect((await bid(buyer2, 1050)).auction.currentBid).toBe(1060);
+  });
+
+  test('an automatic bid never exceeds its ceiling and a disabled auction rejects proxy bids', async () => {
+    const low = await automatic(buyer, 200);
+    expect(low.bid.amount).toBe(100);
+    expect(low.auction.reserveMet).toBe(false);
+    expect((await bid(buyer2, 195)).bid.amount).toBe(200);
+    await Auction.updateOne({ _id: auction.id }, { 'advancedFeatures.proxyBiddingEnabled': false });
+    await expect(automatic(buyer2, 600)).rejects.toMatchObject({ code: 'PROXY_DISABLED' });
+  });
+
   test('simultaneous equal bids produce one accepted bid and one leader', async () => {
     const results = await Promise.allSettled([bid(buyer, 100), bid(buyer2, 100)]);
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);

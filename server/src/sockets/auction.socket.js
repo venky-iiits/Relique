@@ -41,7 +41,7 @@ export function registerAuctionSockets(io) {
     });
 
     socket.on('bid:place', async (payload, ack) => {
-      const { auctionId, amount, requestId } = payload || {};
+      const { auctionId, amount, requestId, proxy } = payload || {};
       const respond = (ok, data) => {
         if (typeof ack === 'function') ack({ ok, ...data });
         else socket.emit(ok ? 'bid:accepted' : 'bid:rejected', data);
@@ -50,7 +50,7 @@ export function registerAuctionSockets(io) {
         if (Date.now() >= socket.expiresAt) throw new AppError('Session expired', 401, 'TOKEN_EXPIRED');
         const eligible = await User.exists({ _id: socket.user._id, isActive: true, role: { $in: ['buyer', 'seller'] } });
         if (!eligible) throw new AppError('Bidding unavailable for this account', 403, 'FORBIDDEN');
-        const result = await auctionEngine.placeBid({ auctionId, bidderId: socket.user._id, amount, requestId });
+        const result = await auctionEngine.placeBid({ auctionId, bidderId: socket.user._id, amount, requestId, proxy });
         respond(true, result);
       } catch (err) {
         respond(false, { auctionId, reason: err.isOperational ? err.message : 'Could not confirm bid. Refresh to check.',

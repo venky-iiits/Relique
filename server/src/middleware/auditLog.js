@@ -11,7 +11,7 @@ export const auditLog = (action, entityType, getEntityId = (req) => req.params.i
             entityType,
             entityId: getEntityId(req),
             metadata: {
-              body: req.method !== 'GET' ? req.body : undefined,
+              body: action === 'bid.place' ? { proxy: Boolean(req.body.proxy) } : req.method !== 'GET' ? req.body : undefined,
               params: req.params,
               query: req.query,
             },

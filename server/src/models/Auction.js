@@ -29,12 +29,16 @@ const auctionSchema = new mongoose.Schema(
     extensionCount: { type: Number, default: 0 },
     syncPending: Boolean,
     // One durable event per auction, cleared only after history and alerts are persisted.
+    leaderLimit: { type: Number, select: false },
     pendingBid: {
       type: new mongoose.Schema({
         bidderId: mongoose.Schema.Types.ObjectId,
         previousBidderId: mongoose.Schema.Types.ObjectId,
         amount: Number,
         requestId: String,
+        submittedAmount: Number,
+        proxy: Boolean,
+        automatic: Boolean,
         placedAt: Date,
         auctionVersion: Number,
       }),
@@ -46,7 +50,7 @@ const auctionSchema = new mongoose.Schema(
     advancedFeatures: {
       antiSnipingEnabled: { type: Boolean, default: true },
       antiSnipingExtensionMinutes: { type: Number, default: 2 },
-      proxyBiddingEnabled: { type: Boolean, default: false },
+      proxyBiddingEnabled: { type: Boolean, default: true },
       liveRoomEnabled: { type: Boolean, default: false },
     },
   },
@@ -57,6 +61,7 @@ auctionSchema.set('toJSON', { transform(_doc, data) {
   data.hasReserve = data.reservePrice > 0;
   delete data.reservePrice;
   delete data.pendingBid;
+  delete data.leaderLimit;
   return data;
 } });
 

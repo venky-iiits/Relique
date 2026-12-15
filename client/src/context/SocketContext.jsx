@@ -54,13 +54,13 @@ export function SocketProvider({ children }) {
     };
   }, []);
 
-  const placeBid = useCallback(async (auctionId, amount, requestId) => {
+  const placeBid = useCallback(async (auctionId, amount, requestId, proxy) => {
     const socket = socketRef.current;
-    const retry = () => auctionApi.placeBid(auctionId, amount, requestId);
+    const retry = () => auctionApi.placeBid(auctionId, amount, requestId, proxy);
     if (!socket?.connected) return retry();
     let response;
     try {
-      response = await socket.timeout(5000).emitWithAck('bid:place', { auctionId, amount, requestId });
+      response = await socket.timeout(5000).emitWithAck('bid:place', { auctionId, amount, requestId, proxy });
     } catch {
       // The server may have committed before the acknowledgement was lost.
       return retry();

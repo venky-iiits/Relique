@@ -84,11 +84,12 @@ export async function persistBid(auction) {
   await Bid.updateMany({ auctionId, isWinning: true, amount: { $lt: amount } }, { isWinning: false });
   await Bid.updateOne({ _id }, { $setOnInsert: {
     auctionId, amount, bidderId, placedAt, auctionVersion, requestId, isWinning: true,
+    submittedAmount: pending.submittedAmount, proxy: pending.proxy, automatic: pending.automatic,
   } }, { upsert: true });
   if (previousBidderId) {
     await notificationService.notifyOnce({
       userId: previousBidderId, type: 'outbid', title: 'You have been outbid',
-      message: `A new bid of $${amount} was placed on an auction you were winning.`,
+      message: `Another bidder leads at $${amount}.`,
       payload: { auctionId, amount, bidId: _id },
     });
   }
@@ -111,7 +112,32 @@ export async function persistBid(auction) {
   }
 }
 
-export async function placeBid({ auctionId, bidderId, amount, requestId }) {
+// Only the current leader can have an unspent limit. Equal ceilings favour
+// the earlier bid. Each challenge creates one public result and one clock reset.
+function resolvePrice(auction, bidderId, amount, proxy) {
+  if (proxy && !auction.advancedFeatures.proxyBiddingEnabled) {
+    throw new AppError('Automatic bidding is disabled', 400, 'PROXY_DISABLED');
+  }
+  const cents = value => Math.round(value * 100);
+  const increment = cents(auction.minIncrement);
+  const incoming = cents(amount);
+  const incumbent = cents(auction.leaderLimit ?? auction.currentBid);
+  if (incumbent >= incoming) {
+    return { leader: auction.currentBidderId, price: Math.min(incumbent, incoming + increment) / 100,
+      limit: auction.leaderLimit, automatic: true, displaced: bidderId };
+  }
+  let price = incoming;
+  if (proxy) {
+    const reserve = cents(auction.reservePrice || 0);
+    const competitive = auction.currentBidderId ? incumbent + increment : cents(auction.startPrice);
+    price = Math.min(incoming, Math.max(competitive, incoming >= reserve ? reserve : 0));
+  }
+  return { leader: bidderId, price: price / 100, limit: proxy ? amount : null,
+    automatic: proxy, displaced: auction.currentBidderId };
+}
+
+export async function placeBid({ auctionId, bidderId, amount, requestId, proxy = false }) {
+  if (typeof proxy !== 'boolean') throw new AppError('Invalid bid mode', 400, 'INVALID_MODE');
   if (typeof amount === 'string' && /^\d+(?:\.\d{1,2})?$/.test(amount)) amount = Number(amount);
   if (typeof amount !== 'number' || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) ||
       Math.round(amount * 100) / 100 !== amount) {
@@ -121,37 +147,42 @@ export async function placeBid({ auctionId, bidderId, amount, requestId }) {
     throw new AppError('Invalid bid reference', 400, 'INVALID_REQUEST_ID');
   }
 
+  // Scope retries to the submitting bidder even when a proxy defends the lead.
+  const key = requestId && `${bidderId}:${requestId}`;
   for (let attempt = 0; attempt < 16; attempt++) {
-    const auction = await Auction.findById(auctionId);
+    const auction = await Auction.findById(auctionId).select('+leaderLimit');
     if (!auction) throw new AppError('Auction not found', 404, 'NOT_FOUND');
     if (auction.pendingBid) await persistBid(auction);
     if (requestId) {
-      const prior = await Bid.findOne({ auctionId, bidderId, requestId }).select('-proxyMaxAmount');
+      const prior = await Bid.findOne({ auctionId, $or: [
+        { requestId: key }, { bidderId, requestId },
+      ] }).select('+submittedAmount +proxy');
       if (prior) {
-        if (prior.amount !== amount) throw new AppError('Bid reference already used', 409, 'REQUEST_CONFLICT');
+        if ((prior.submittedAmount ?? prior.amount) !== amount || Boolean(prior.proxy) !== proxy) throw new AppError('Bid reference already used', 409, 'REQUEST_CONFLICT');
         const snapshot = await getAuctionSnapshot(auctionId);
         prior.isWinning = prior.amount === snapshot.auction.currentBid;
         return { bid: prior, replayed: true, ...snapshot };
       }
     }
     validateBidRequest(auction, bidderId, amount);
+    const { price, leader, limit, automatic, displaced } = resolvePrice(auction, bidderId, amount, proxy);
     const version = Math.max(auction.version, auction.bidCount) + 1;
     const placedAt = new Date();
     const windowMs = auction.advancedFeatures.antiSnipingExtensionMinutes * 60000;
     const deadline = new Date(placedAt.getTime() + windowMs);
     const extend = auction.advancedFeatures.antiSnipingEnabled && deadline > auction.endTime;
     const updated = await Auction.findOneAndUpdate({
-      _id: auctionId, version: auction.version, pendingBid: { $exists: false },
+      _id: auctionId, version: auction.version, leaderLimit: auction.leaderLimit ?? null, pendingBid: { $exists: false },
       state: { $in: BIDDABLE_STATES },
       $expr: { $and: [{ $lte: ['$startTime', '$$NOW'] }, { $gt: ['$endTime', '$$NOW'] }] },
     }, {
       $set: {
-        currentBid: amount, currentBidderId: bidderId, version,
+        currentBid: price, currentBidderId: leader, leaderLimit: limit, version,
         ...(extend && { state: 'EXTENDED', endTime: deadline,
           originalEndTime: auction.originalEndTime || auction.endTime }),
-        reserveMet: !auction.reservePrice || amount >= auction.reservePrice,
-        pendingBid: { bidderId, amount, requestId, placedAt, auctionVersion: version,
-          previousBidderId: auction.currentBidderId },
+        reserveMet: !auction.reservePrice || price >= auction.reservePrice,
+        pendingBid: { bidderId: leader, amount: price, requestId: key, placedAt, auctionVersion: version,
+          submittedAmount: amount, proxy, automatic, previousBidderId: displaced },
       },
       $inc: { bidCount: 1, ...(extend && { extensionCount: 1 }) },
     }, { returnDocument: 'after' });
@@ -164,6 +195,21 @@ export async function placeBid({ auctionId, bidderId, amount, requestId }) {
     return { bid, ...snapshot };
   }
   throw new AppError('Bid conflict, please retry', 409, 'BID_CONFLICT');
+}
+
+export async function raiseLimit(auctionId, bidderId, amount) {
+  if (typeof amount !== 'number' || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) ||
+      Math.round(amount * 100) / 100 !== amount) {
+    throw new AppError('Enter a positive maximum in cents or dollars', 400, 'INVALID_BID');
+  }
+  const updated = await Auction.findOneAndUpdate({
+    _id: auctionId, currentBidderId: bidderId, state: { $in: BIDDABLE_STATES },
+    'advancedFeatures.proxyBiddingEnabled': true, currentBid: { $lt: amount },
+    $or: [{ leaderLimit: null }, { leaderLimit: { $lte: amount } }],
+    $expr: { $gt: ['$endTime', '$$NOW'] },
+  }, { $max: { leaderLimit: amount } }, { returnDocument: 'after' });
+  if (!updated) throw new AppError('Only the current leader can increase an active maximum', 409, 'LIMIT_CONFLICT');
+  return amount;
 }
 
 function requireAgreedPrices(listing, startPrice, reservePrice) {
@@ -203,6 +249,10 @@ export async function scheduleAuction(auctionId, changes = {}) {
   requireAgreedPrices(listing, auction.startPrice, auction.reservePrice);
   const times = validateSchedule(changes.startTime ?? auction.startTime,
     changes.endTime ?? auction.endTime, changes.minIncrement ?? auction.minIncrement);
+  if (changes.proxyBiddingEnabled !== undefined) {
+    if (typeof changes.proxyBiddingEnabled !== 'boolean') throw new AppError('Invalid proxy setting', 400, 'INVALID_SETTING');
+    times['advancedFeatures.proxyBiddingEnabled'] = changes.proxyBiddingEnabled;
+  }
   if (changes.antiSnipingEnabled !== undefined) {
     if (typeof changes.antiSnipingEnabled !== 'boolean') throw new AppError('Invalid extension setting', 400, 'INVALID_SETTING');
     times['advancedFeatures.antiSnipingEnabled'] = changes.antiSnipingEnabled;
@@ -296,6 +346,7 @@ export async function createDraftAuction({
   requesterId,
   isAdmin = false,
   antiSnipingEnabled = true,
+  proxyBiddingEnabled = true,
   startPrice,
   reservePrice,
   minIncrement,
@@ -322,7 +373,7 @@ export async function createDraftAuction({
     startPrice,
     reservePrice,
     ...schedule,
-    advancedFeatures: { antiSnipingEnabled },
+    advancedFeatures: { antiSnipingEnabled, proxyBiddingEnabled },
     state: 'DRAFT',
   }).catch(err => {
     if (err.code === 11000) throw new AppError('Auction already exists for listing', 409, 'AUCTION_EXISTS');

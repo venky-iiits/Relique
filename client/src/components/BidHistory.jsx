@@ -11,6 +11,7 @@ export function BidHistory({ bids }) {
         <div key={bid._id} className="flex items-center justify-between py-3">
           <div>
             <p className="text-sm font-medium">
+              {bid.automatic && <span className="mr-2 text-xs text-muted">Auto</span>}
               {bid.bidderId?.profile?.firstName || 'Bidder'} {bid.bidderId?.profile?.lastName || ''}
             </p>
             <p className="text-xs text-muted">{formatDateTime(bid.placedAt)}</p>

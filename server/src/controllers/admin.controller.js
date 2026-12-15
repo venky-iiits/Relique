@@ -123,6 +123,7 @@ export const getAuditLogs = asyncHandler(async (req, res) => {
 
 export const createAuctionValidation = [
   body('listingId').isMongoId(),
+  body('proxyBiddingEnabled').optional().isBoolean({ strict: true }),
   body('antiSnipingEnabled').optional().isBoolean({ strict: true }),
   body('startPrice').isFloat({ min: 0 }),
   body('minIncrement').isFloat({ min: 1 }),

@@ -9,12 +9,20 @@ const bidSchema = new mongoose.Schema(
     placedAt: { type: Date, default: Date.now },
     requestId: { type: String, select: false },
     auctionVersion: { type: Number, default: 0 },
-    // ADVANCED: proxy bid max amount
-    proxyMaxAmount: { type: Number },
+    automatic: Boolean,
+    submittedAmount: { type: Number, select: false },
+    proxy: { type: Boolean, select: false },
+    proxyMaxAmount: { type: Number, select: false },
   },
   { timestamps: true }
 );
 
+bidSchema.set('toJSON', { transform(_doc, data) {
+  for (const key of ['submittedAmount', 'requestId', 'proxy', 'proxyMaxAmount']) delete data[key];
+  return data;
+} });
+
+bidSchema.index({ auctionId: 1, requestId: 1 });
 bidSchema.index({ auctionId: 1, placedAt: -1 });
 bidSchema.index({ auctionId: 1, amount: -1 });
 bidSchema.index({ bidderId: 1 });

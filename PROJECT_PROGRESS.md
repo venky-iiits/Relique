@@ -4,6 +4,8 @@
 
 ### December 16, 2026
 
+- Proxy bidding lets bidders set private ceilings. Equal ceilings favour earlier bids. Verified automatic defense, private limit increases, reload and takeover in two Chrome sessions.
+
 - Anti-sniping is enabled by default for new auctions. Admins can disable it before opening. Each accepted late bid restores two minutes and preserves the original closing time.
 
 - Concurrent bids use version-checked writes, cent-based minimum increments and a recoverable bid record. The current leader cannot raise their own manual bid.
@@ -84,7 +86,7 @@
 
 ## ADVANCED Features (Designed, Not Implemented)
 
-- [ ] Automatic/proxy bidding — schema stub in `Bid.proxyMaxAmount`
+- [x] Automatic bidding with private limits
 - [x] Anti-sniping auction extensions
 - [ ] Live auction rooms — schema stub `liveRoomEnabled`
 - [ ] Auctioneer controls
